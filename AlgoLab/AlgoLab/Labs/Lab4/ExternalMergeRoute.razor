@@ -1,0 +1,7 @@
+@page "/lab4/merge/{Method}"
+
+<ExternalMergePage @key="Method" Method="@Method" />
+
+@code {
+    [Parameter] public string Method { get; set; } = "direct";
+}
