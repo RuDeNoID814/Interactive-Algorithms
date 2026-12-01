@@ -41,9 +41,9 @@
             </div>
             <div class="col-md-6 mb-3">
                 <label>Тип значений</label>
-                <select class="form-select" @bind="SortAsNumber" disabled="@Running">
-                    <option value="false">Текст</option>
-                    <option value="true">Числа</option>
+                <select class="form-select" @bind="SortType" disabled="@Running">
+                    <option value="text">Текст</option>
+                    <option value="number">Числа</option>
                 </select>
             </div>
         </div>
@@ -92,7 +92,10 @@
     private IBrowserFile? SelectedFile { get; set; }
     private List<string> Headers { get; set; } = [];
     private int SelectedColumn { get; set; }
-    private bool SortAsNumber { get; set; }
+    /// <summary>Выбранный тип значений: "text" или "number" (строкой, чтобы список не зависел от регистра букв).</summary>
+    private string SortType { get; set; } = "text";
+
+    private bool SortAsNumber => SortType == "number";
     private int DelayMs { get; set; } = 50;
     private bool Running { get; set; }
     private string Error { get; set; } = "";
