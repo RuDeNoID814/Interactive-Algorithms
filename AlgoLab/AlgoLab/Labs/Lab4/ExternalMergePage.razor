@@ -1,0 +1,260 @@
+@using System.Globalization
+@using System.Net.Http.Headers
+@using System.Text
+@inject HttpClient Http
+
+<PageTitle>@MethodTitle — внешняя сортировка</PageTitle>
+
+<div class="catalog merge-page">
+    <a class="back-link" href="/lab4">← К карточкам ЛР4</a>
+    <div class="catalog-header mt-3">
+        <div class="catalog-topic">
+            <div class="catalog-title-row"><h2>@MethodTitle</h2></div>
+            <p class="catalog-subtitle">Внешняя сортировка таблицы из CSV-файла</p>
+        </div>
+    </div>
+
+    <p>@MethodExplanation</p>
+    <div class="alert alert-info">
+        Таблица обрабатывается построчно. Записи сортируются во временных сериях-файлах на сервере;
+        вся таблица не складывается в один список в памяти. В результат переносится исходная строка целиком.
+    </div>
+
+    <hr />
+    <h5>1. Выбери CSV-файл и столбец</h5>
+    <p class="text-muted small">Подготовь таблицу в Excel и сохрани как CSV UTF-8. Первая строка — названия столбцов, разделитель — точка с запятой, запятая или табуляция (определяется автоматически). Поля с разделителем внутри заключай в кавычки. Одна запись должна занимать одну строку. Числа можно писать с пробелами между разрядами и с запятой («214 300 000», «98,08»).</p>
+    <InputFile OnChange="OnFileSelected" class="form-control" accept=".csv,text/csv" disabled="@Running" />
+
+    @if (SelectedFile is not null)
+    {
+        <p class="text-muted small mt-2">@SelectedFile.Name · @(SelectedFile.Size / 1024) КБ · записей в файле не загружаем заранее</p>
+        <div class="row mt-3">
+            <div class="col-md-6 mb-3">
+                <label>Столбец для сортировки</label>
+                <select class="form-select" @bind="SelectedColumn" disabled="@Running">
+                    @for (var i = 0; i < Headers.Count; i++)
+                    {
+                        <option value="@i">@(i + 1). @Headers[i]</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label>Тип значений</label>
+                <select class="form-select" @bind="SortType" disabled="@Running">
+                    <option value="text">Текст</option>
+                    <option value="number">Числа</option>
+                </select>
+            </div>
+        </div>
+        <label class="merge-delay mb-3">Задержка показа шагов: @DelayMs мс
+            <input type="range" class="form-range" min="0" max="500" step="50" @bind="DelayMs" disabled="@Running" />
+        </label>
+        <button class="btn btn-primary" @onclick="RunSort" disabled="@Running">
+            @(Running ? "Сортировка файла…" : "Сортировать")
+        </button>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Error))
+    {
+        <div class="alert alert-danger mt-3">@Error</div>
+    }
+
+    @if (Summary is not null)
+    {
+        <hr />
+        <h5>2. Результат</h5>
+        <p>Записей отсортировано: <strong>@Summary.RowCount</strong>. Проходов слияния: <strong>@Summary.PassCount</strong>.</p>
+        <a class="btn btn-success" href="@DownloadUrl">Скачать отсортированную таблицу CSV</a>
+
+        <div class="merge-log mt-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h6 class="mb-0">Лог шагов</h6>
+                <span class="text-muted small">Показано @VisibleLogs.Count из @Summary.Logs.Length записей лога</span>
+            </div>
+            <div class="merge-log-body mt-2">
+                @foreach (var line in VisibleLogs)
+                {
+                    <div class="merge-log-line">@line</div>
+                }
+                @if (Running)
+                {
+                    <div class="text-muted small p-2">Показываю шаг @VisibleLogs.Count…</div>
+                }
+            </div>
+        </div>
+    }
+    <Lab4SortLinks />
+</div>
+
+@code {
+    private const long MaxFileBytes = 25 * 1024 * 1024;
+    private const int MaxLogLines = 2000;
+    private IBrowserFile? SelectedFile { get; set; }
+    private List<string> Headers { get; set; } = [];
+    private int SelectedColumn { get; set; }
+    /// <summary>Выбранный тип значений: "text" или "number" (строкой, чтобы список не зависел от регистра букв).</summary>
+    private string SortType { get; set; } = "text";
+
+    private bool SortAsNumber => SortType == "number";
+    private int DelayMs { get; set; } = 50;
+    private bool Running { get; set; }
+    private string Error { get; set; } = "";
+    private ExternalSortSummaryDto? Summary { get; set; }
+    private List<string> VisibleLogs { get; set; } = [];
+    private string DownloadUrl { get; set; } = "";
+
+    [Parameter] public string Method { get; set; } = "direct";
+
+    private string MethodTitle => Method.ToLowerInvariant() switch
+    {
+        "direct" => "Прямое слияние",
+        "natural" => "Естественное слияние",
+        "threeway" => "Трёхпутевое слияние",
+        _ => "Внешнее слияние"
+    };
+
+    private string MethodExplanation => Method.ToLowerInvariant() switch
+    {
+        "direct" => "Метод начинает с серий длиной в одну запись, затем на каждом проходе объединяет соседние серии. Их длина растёт вдвое: 1, 2, 4, 8 и так далее.",
+        "natural" => "Метод находит уже отсортированные подряд идущие участки файла и сливает их. Если таблица частично упорядочена, готовые серии помогают сократить работу.",
+        "threeway" => "Метод распределяет серии по трём вспомогательным файлам и объединяет по три серии за проход.",
+        _ => "Выбери один из методов слияния."
+    };
+
+    private async Task OnFileSelected(InputFileChangeEventArgs args)
+    {
+        Error = "";
+        Summary = null;
+        VisibleLogs = [];
+        DownloadUrl = "";
+        SelectedFile = args.File;
+        Headers = [];
+        try
+        {
+            await using var stream = SelectedFile.OpenReadStream(MaxFileBytes);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var firstLine = await reader.ReadLineAsync();
+            if (string.IsNullOrWhiteSpace(firstLine))
+            {
+                Error = "Файл пустой или в нём нет строки заголовков.";
+                SelectedFile = null;
+                return;
+            }
+
+            Headers = ParseCsvHeader(firstLine);
+            SelectedColumn = 0;
+        }
+        catch (Exception ex)
+        {
+            Error = $"Не удалось прочитать заголовок: {ex.Message}";
+            SelectedFile = null;
+        }
+    }
+
+    private async Task RunSort()
+    {
+        if (SelectedFile is null)
+        {
+            Error = "Сначала выбери CSV-файл.";
+            return;
+        }
+
+        Running = true;
+        Error = "";
+        Summary = null;
+        VisibleLogs = [];
+        try
+        {
+            using var form = new MultipartFormDataContent();
+            await using var stream = SelectedFile.OpenReadStream(MaxFileBytes);
+            using var fileContent = new StreamContent(stream);
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+            form.Add(fileContent, "file", SelectedFile.Name);
+            form.Add(new StringContent(Method.ToLowerInvariant()), "method");
+            form.Add(new StringContent(SelectedColumn.ToString(CultureInfo.InvariantCulture)), "columnIndex");
+            form.Add(new StringContent(SortAsNumber.ToString().ToLowerInvariant()), "numeric");
+
+            using var response = await Http.PostAsync("api/lab4/external-sort/run", form);
+            if (!response.IsSuccessStatusCode)
+            {
+                Error = await response.Content.ReadAsStringAsync();
+                return;
+            }
+
+            Summary = await response.Content.ReadFromJsonAsync<ExternalSortSummaryDto>();
+            if (Summary is null)
+            {
+                Error = "Сервер не вернул результат сортировки.";
+                return;
+            }
+            DownloadUrl = $"{Http.BaseAddress}api/lab4/external-sort/download/{Summary.Id}";
+
+            foreach (var line in Summary.Logs.Take(MaxLogLines))
+            {
+                VisibleLogs.Add(line);
+                await InvokeAsync(StateHasChanged);
+                if (DelayMs > 0) await Task.Delay(DelayMs);
+                else await Task.Yield();
+            }
+        }
+        catch (Exception ex)
+        {
+            Error = $"Не удалось выполнить сортировку. Проверь, что API-проект запущен. Подробности: {ex.Message}";
+        }
+        finally
+        {
+            Running = false;
+        }
+    }
+
+    /// <summary>Определяет разделитель по заголовку: «;», «,» или табуляция (вне кавычек).</summary>
+    private static char DetectDelimiter(string header)
+    {
+        int semicolons = 0, commas = 0, tabs = 0;
+        var quoted = false;
+
+        foreach (var ch in header)
+        {
+            if (ch == '"') quoted = !quoted;
+            else if (!quoted)
+            {
+                if (ch == ';') semicolons++;
+                else if (ch == ',') commas++;
+                else if (ch == '\t') tabs++;
+            }
+        }
+
+        if (tabs > semicolons && tabs > commas) return '\t';
+        return semicolons > commas ? ';' : ',';
+    }
+
+    private static List<string> ParseCsvHeader(string line)
+    {
+        var delimiter = DetectDelimiter(line);
+        var cells = new List<string>();
+        var cell = new StringBuilder();
+        var quoted = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '"')
+            {
+                if (quoted && i + 1 < line.Length && line[i + 1] == '"') { cell.Append('"'); i++; }
+                else quoted = !quoted;
+            }
+            else if (ch == delimiter && !quoted) { cells.Add(cell.ToString()); cell.Clear(); }
+            else cell.Append(ch);
+        }
+        cells.Add(cell.ToString());
+        return cells;
+    }
+
+    private sealed class ExternalSortSummaryDto
+    {
+        public string Id { get; set; } = "";
+        public long RowCount { get; set; }
+        public int PassCount { get; set; }
+        public string[] Headers { get; set; } = [];
+        public string[] Logs { get; set; } = [];
+    }
+}

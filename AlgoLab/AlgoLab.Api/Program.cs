@@ -1,4 +1,5 @@
 using AlgoLab.Api.Data;
+using AlgoLab.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,6 +21,7 @@ builder.Services.AddDbContext<AlgoLabDbContext>(
 // =============================================
 
 builder.Services.AddControllers();
+builder.Services.AddSingleton<ExternalSortService>();
 
 
 // =============================================

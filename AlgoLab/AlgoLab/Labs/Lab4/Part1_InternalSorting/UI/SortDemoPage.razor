@@ -90,18 +90,9 @@ else
         Любую строку лога можно выбрать, чтобы перейти к нужному шагу.
     </p>
 
-    <SortDemo Demo="Demo" />
+    <SortDemo @key="Demo.Slug" Demo="Demo" />
 
-    <hr class="mt-5" />
-
-    <div class="d-flex flex-wrap gap-2">
-        @foreach (var other in OtherDemos)
-        {
-            <a class="btn btn-outline-secondary btn-sm" href="@($"/lab4/sort/{other.Slug}")">
-                @other.Name
-            </a>
-        }
-    </div>
+    <Lab4SortLinks />
 }
 
 @code {
@@ -110,10 +101,6 @@ else
     public string Slug { get; set; } = "";
 
     private SortDemoInfo? Demo { get; set; }
-
-    /// <summary>Остальные сортировки для быстрого перехода.</summary>
-    private IEnumerable<SortDemoInfo> OtherDemos =>
-        SortCatalog.All.Where(item => item.Slug != Slug);
 
     protected override void OnParametersSet() =>
         Demo = SortCatalog.Find(Slug);

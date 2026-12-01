@@ -8,6 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Один и тот же компаратор русских слов используется и в браузере, и на сервере. -->
+    <Compile Include="..\AlgoLab\Labs\Lab4\Part2_ExternalSorting\RussianTextComparer.cs" Link="Services\RussianTextComparer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">
       <PrivateAssets>all</PrivateAssets>
