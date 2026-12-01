@@ -7,30 +7,30 @@
         <div class="catalog-topic">
             <div class="catalog-title-row">
                 <h2>Лабораторная работа №4</h2>
-                <span class="catalog-count-badge">@SortCatalog.All.Count демонстрации</span>
+                <span class="catalog-count-badge">@Catalog.Length демонстраций</span>
             </div>
-            <p class="catalog-subtitle">Внутренние сортировки: пошаговая демонстрация, лог сравнений и перемещений</p>
+            <p class="catalog-subtitle">Внутренние и внешние сортировки</p>
         </div>
     </div>
 
     <div class="alert alert-light border">
-        <strong>Задание 1.</strong> Два квадратичных и два усовершенствованных алгоритма внутренней
+        <strong>Задание 1.</strong> Квадратичные и усовершенствованные алгоритмы внутренней
         сортировки. Для каждого — пошаговый вывод с настраиваемой задержкой, подсветка сравниваемых
         и переставляемых элементов, понятные пояснения и полный лог сравнений и перемещений.
     </div>
 
-    @foreach (var group in SortCatalog.All.GroupBy(item => item.Category))
+    @foreach (var group in Catalog.GroupBy(item => item.Category))
     {
         <div class="algo-category">
             <div class="algo-category-header">
                 <h4>@group.Key</h4>
-                <span class="algo-category-count">@group.Count() алгоритма</span>
+                <span class="algo-category-count">@group.Count() @AlgorithmsWord(group.Count())</span>
             </div>
 
             <div class="algo-grid">
                 @foreach (var demo in group)
                 {
-                    <a href="@($"/lab4/sort/{demo.Slug}")" class="algo-card">
+                    <a href="@demo.Url" class="algo-card">
 
                         <div class="algo-card-top">
                             <span class="algo-card-complexity">@demo.Complexity</span>
@@ -59,7 +59,7 @@
 
     <h4 class="mt-5">Сводная таблица</h4>
     <p class="text-muted small">
-        Данные для отчёта: сложность, память и устойчивость всех четырёх алгоритмов.
+        Сложность, дополнительная память и устойчивость внутренней и внешней сортировки.
     </p>
 
     <div class="table-responsive">
@@ -76,11 +76,11 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var demo in SortCatalog.All)
+                @foreach (var demo in Catalog)
                 {
                     <tr>
                         <td>
-                            <a href="@($"/lab4/sort/{demo.Slug}")">@demo.Name</a>
+                            <a href="@demo.Url">@demo.Name</a>
                         </td>
                         <td class="text-muted small">@demo.Category</td>
                         <td>@demo.BestCase</td>
@@ -99,3 +99,44 @@
     </div>
 
 </div>
+
+@code {
+    private static readonly CatalogEntry[] Catalog =
+    [
+        .. SortCatalog.All.Select(demo => new CatalogEntry(
+            $"/lab4/sort/{demo.Slug}", demo.Name, demo.Description, demo.Complexity, demo.Formula,
+            demo.Category, demo.BestCase, demo.AverageCase, demo.WorstCase, demo.Memory,
+            demo.IsStable, demo.Stability)),
+        Merge("direct", "Прямое слияние",
+            "Объединяет серии длиной 1, 2, 4, 8… попарно во временных файлах.",
+            "1 → 2 → 4 → 8", "O(n log n)", "O(n log n)", "до 2 текущих записей"),
+        Merge("natural", "Естественное слияние",
+            "Находит в таблице уже упорядоченные серии и объединяет их.",
+            "готовые серии → слияние", "O(n)", "O(n log n)", "до 2 текущих записей"),
+        Merge("threeway", "Трёхпутевое слияние",
+            "Объединяет по три серии, перенося строки таблицы целиком.",
+            "серия 1 + 2 + 3", "O(n log₃ n)", "O(n log₃ n)", "до 3 текущих записей")
+    ];
+
+    /// <summary>Склоняет слово «алгоритм» по числу: 2 алгоритма, 5 алгоритмов.</summary>
+    private static string AlgorithmsWord(int count)
+    {
+        int lastTwo = count % 100;
+        int last = count % 10;
+
+        if (lastTwo is >= 11 and <= 14) return "алгоритмов";
+        if (last == 1) return "алгоритм";
+        if (last is >= 2 and <= 4) return "алгоритма";
+        return "алгоритмов";
+    }
+
+    private static CatalogEntry Merge(string slug, string name, string description, string formula,
+        string bestCase, string worstCase, string mergeBuffer) =>
+        new($"/lab4/merge/{slug}", name, description, worstCase, formula, SortCatalog.AdvancedGroup,
+            bestCase, worstCase, worstCase, $"При слиянии {mergeBuffer}, O(n) на диске",
+            true, "Устойчивая");
+
+    private sealed record CatalogEntry(string Url, string Name, string Description, string Complexity,
+        string Formula, string Category, string BestCase, string AverageCase, string WorstCase,
+        string Memory, bool IsStable, string Stability);
+}

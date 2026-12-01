@@ -1,0 +1,5 @@
+.merge-page { max-width: 1120px; }
+.merge-delay { display: block; max-width: 440px; color: var(--ink-soft); font-size: .9rem; }
+.merge-log-body { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.merge-log-line { padding: .45rem .7rem; border-bottom: 1px solid var(--border); font-size: .88rem; }
+.merge-log-line:last-child { border-bottom: 0; }
