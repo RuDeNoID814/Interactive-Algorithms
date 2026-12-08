@@ -12,7 +12,7 @@
             .filter(v => v > 0);
 
         const maxAbs = abs.length
-            ? Math.max(...abs)
+            ? abs.reduce((largest, value) => Math.max(largest, value), 0)
             : 0;
 
         if (maxAbs === 0 || maxAbs >= 1) {
@@ -143,8 +143,8 @@
 
                 hovertemplate:
                     "n = %{x:,.0f}<br>" +
-                    `Время = %{y:.4f}${hoverSuffix}` +
-                    "<extra>Эксперимент</extra>"
+                    `${isTimeAxis ? "Время" : "Значение"} = %{y:.4f}${hoverSuffix}` +
+                    `<extra>${options.experimentName || "Эксперимент"}</extra>`
             },
 
             {
@@ -166,8 +166,8 @@
 
                 hovertemplate:
                     "n = %{x:,.0f}<br>" +
-                    `Теория = %{y:.4f}${hoverSuffix}` +
-                    "<extra>Аппроксимация</extra>"
+                    `Значение = %{y:.4f}${hoverSuffix}` +
+                    `<extra>${options.approximationName || "Аппроксимация"}</extra>`
             }
         ];
 
@@ -198,8 +198,8 @@
                         || "Размер входных данных n"),
                     {
                         range: [
-                            Math.min(...expX),
-                            Math.max(...expX)
+                            expX.reduce((smallest, value) => Math.min(smallest, value), Infinity),
+                            expX.reduce((largest, value) => Math.max(largest, value), -Infinity)
                         ],
                         autorange: false
                     }),
@@ -341,7 +341,8 @@
 
     drawHistoryComparison: function (
         elementId,
-        series) {
+        series,
+        metric = "time-ms") {
 
         const element =
             document.getElementById(elementId);
@@ -417,7 +418,7 @@
 
                         hovertemplate:
                             "n = %{x}<br>" +
-                            "Время = %{y:.6f} мс" +
+                            (metric === "steps" ? "Шагов = %{y:.0f}" : "Время = %{y:.6f} мс") +
                             "<extra>" +
                             item.name +
                             "</extra>"
@@ -447,7 +448,7 @@
                 yaxis: {
                     title: {
                         text:
-                            "Среднее время выполнения, мс"
+                            (metric === "steps" ? "Количество шагов" : "Среднее время выполнения, мс")
                     },
 
                     rangemode:
