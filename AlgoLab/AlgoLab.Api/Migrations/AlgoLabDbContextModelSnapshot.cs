@@ -34,6 +34,10 @@ namespace AlgoLab.Api.Migrations
                     b.Property<double>("ApproximationCoefficient")
                         .HasColumnType("REAL");
 
+                    b.Property<string>("CacheKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Complexity")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -43,6 +47,13 @@ namespace AlgoLab.Api.Migrations
 
                     b.Property<int>("MaxN")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Metric")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("Mse")
+                        .HasColumnType("REAL");
 
                     b.Property<double>("R2")
                         .HasColumnType("REAL");

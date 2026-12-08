@@ -2,11 +2,13 @@
 @using System.Net.Http.Headers
 @using System.Text
 @inject HttpClient Http
+@inject IJSRuntime JS
+@implements IDisposable
 
 <PageTitle>@MethodTitle — внешняя сортировка</PageTitle>
 
 <div class="catalog merge-page">
-    <a class="back-link" href="/lab4">← К карточкам ЛР4</a>
+    <a class="back-link" href="lab4">← К карточкам ЛР4</a>
     <div class="catalog-header mt-3">
         <div class="catalog-topic">
             <div class="catalog-title-row"><h2>@MethodTitle</h2></div>
@@ -27,7 +29,7 @@
 
     @if (SelectedFile is not null)
     {
-        <p class="text-muted small mt-2">@SelectedFile.Name · @(SelectedFile.Size / 1024) КБ · записей в файле не загружаем заранее</p>
+        <p class="text-muted small mt-2">@SelectedFile.Name · @(SelectedFile.Size / 1024) КБ</p>
         <div class="row mt-3">
             <div class="col-md-6 mb-3">
                 <label>Столбец для сортировки</label>
@@ -47,7 +49,7 @@
             </div>
         </div>
         <label class="merge-delay mb-3">Задержка показа шагов: @DelayMs мс
-            <input type="range" class="form-range" min="0" max="500" step="50" @bind="DelayMs" disabled="@Running" />
+            <input type="range" class="form-range" min="0" max="500" step="50" @bind="DelayMs" />
         </label>
         <button class="btn btn-primary" @onclick="RunSort" disabled="@Running">
             @(Running ? "Сортировка файла…" : "Сортировать")
@@ -63,22 +65,69 @@
     {
         <hr />
         <h5>2. Результат</h5>
-        <p>Записей отсортировано: <strong>@Summary.RowCount</strong>. Проходов слияния: <strong>@Summary.PassCount</strong>.</p>
+        <p>Записей отсортировано: <strong>@Summary.RowCount</strong>. Проходов обработки: <strong>@Summary.PassCount</strong>.</p>
+        @if (Method == "natural")
+        {
+            <p class="text-muted small">В число проходов включён заключительный просмотр, который подтверждает, что осталась одна упорядоченная серия.</p>
+        }
         <a class="btn btn-success" href="@DownloadUrl">Скачать отсортированную таблицу CSV</a>
 
+        <a class="btn btn-outline-secondary ms-2" href="@LogUrl">Скачать полный лог</a>
+        <p class="text-muted small mt-2">Сортировка завершена. Ниже можно отдельно просмотреть записанные действия — задержка показа не влияет на результат.</p>
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+            <button class="btn btn-primary" @onclick="PlayLogAsync" disabled="@(Playing || LogIndex >= Summary.Logs.Length - 1)">Пуск</button>
+            <button class="btn btn-outline-secondary" @onclick="PauseLog" disabled="@(!Playing)">Пауза</button>
+            <button class="btn btn-outline-secondary" @onclick="() => ShowLog(LogIndex - 1)" disabled="@(LogIndex <= 0)">← Шаг</button>
+            <button class="btn btn-outline-secondary" @onclick="() => ShowLog(LogIndex + 1)" disabled="@(LogIndex >= Summary.Logs.Length - 1)">Шаг →</button>
+            <button class="btn btn-outline-secondary" @onclick="() => ShowLog(0)">В начало</button>
+            <button class="btn btn-outline-secondary" @onclick="() => ShowLog(Summary.Logs.Length - 1)">В конец</button>
+            <label class="d-flex align-items-center gap-2"><input type="checkbox" @bind="FollowLog" /> Следить за шагом</label>
+        </div>
+        <label class="d-block mt-3">Шаг @(LogIndex + 1) из @Summary.Logs.Length
+            <input type="range" class="form-range" min="0" max="@(Math.Max(0, Summary.Logs.Length - 1))" value="@LogIndex"
+                   @oninput="e => ShowLog(int.TryParse(e.Value?.ToString(), out int step) ? step : 0)" />
+        </label>
+        <section class="merge-frame mt-3" aria-label="Текущий шаг внешнего слияния">
+            <h6>@(CurrentFrame?.Title ?? "Ход сортировки")</h6>
+            <p class="mb-3">@(Summary.Logs.ElementAtOrDefault(LogIndex))</p>
+            @if (CurrentFrame is { } frame)
+            {
+                <div class="merge-sources">
+                    @for (int i = 0; i < frame.Records.Length; i++)
+                    {
+                        <div class="merge-source @(i == frame.SelectedIndex ? "merge-source-selected" : "")">
+                            <strong>@frame.Sources[i]</strong>
+                            <div class="merge-key">Ключ: @(frame.Keys[i] ?? "—")</div>
+                            <code>@(frame.Records[i] ?? "Серия закончилась")</code>
+                            @if (i == frame.SelectedIndex) { <span class="merge-picked">Выбрана эта запись</span> }
+                        </div>
+                    }
+                </div>
+                <div class="merge-output mt-3">
+                    <strong>→ @frame.Output</strong>
+                    @if (frame.SelectedIndex >= 0)
+                    {
+                        <code>@frame.Records[frame.SelectedIndex]</code>
+                    }
+                    else
+                    {
+                        <span>Серия записана во вспомогательный файл.</span>
+                    }
+                </div>
+                <p class="text-muted small mt-2 mb-0">Показаны короткие представления записей. В результирующий CSV переносится вся исходная строка.</p>
+            }
+        </section>
         <div class="merge-log mt-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <h6 class="mb-0">Лог шагов</h6>
-                <span class="text-muted small">Показано @VisibleLogs.Count из @Summary.Logs.Length записей лога</span>
+                <span class="text-muted small">Показано @(LogIndex + 1) из @Summary.Logs.Length записей лога</span>
             </div>
-            <div class="merge-log-body mt-2">
-                @foreach (var line in VisibleLogs)
+            <div class="merge-log-body mt-2" @ref="LogContainer" tabindex="0" aria-label="Лог внешнего слияния">
+                @for (int i = 0; i <= LogIndex && i < Summary.Logs.Length; i++)
                 {
-                    <div class="merge-log-line">@line</div>
-                }
-                @if (Running)
-                {
-                    <div class="text-muted small p-2">Показываю шаг @VisibleLogs.Count…</div>
+                    int index = i;
+                    <div class="merge-log-line @(index == LogIndex ? "merge-log-line-current" : "")"
+                         data-current="@(index == LogIndex ? "true" : "false")">@(index + 1). @Summary.Logs[index]</div>
                 }
             </div>
         </div>
@@ -88,7 +137,15 @@
 
 @code {
     private const long MaxFileBytes = 25 * 1024 * 1024;
-    private const int MaxLogLines = 2000;
+    private int LogIndex = -1;
+    private bool Playing;
+    private bool FollowLog = true;
+    private bool ScrollPending;
+    private bool Disposed;
+    private ElementReference LogContainer;
+    private CancellationTokenSource? Playback;
+    private CancellationTokenSource? Request;
+    private string LogUrl = "";
     private IBrowserFile? SelectedFile { get; set; }
     private List<string> Headers { get; set; } = [];
     private int SelectedColumn { get; set; }
@@ -100,8 +157,8 @@
     private bool Running { get; set; }
     private string Error { get; set; } = "";
     private ExternalSortSummaryDto? Summary { get; set; }
-    private List<string> VisibleLogs { get; set; } = [];
     private string DownloadUrl { get; set; } = "";
+    private ExternalSortFrameDto? CurrentFrame => Summary?.Frames.ElementAtOrDefault(LogIndex);
 
     [Parameter] public string Method { get; set; } = "direct";
 
@@ -125,7 +182,8 @@
     {
         Error = "";
         Summary = null;
-        VisibleLogs = [];
+        PauseLog();
+        LogIndex = -1;
         DownloadUrl = "";
         SelectedFile = args.File;
         Headers = [];
@@ -162,7 +220,8 @@
         Running = true;
         Error = "";
         Summary = null;
-        VisibleLogs = [];
+        PauseLog();
+        LogIndex = -1;
         try
         {
             using var form = new MultipartFormDataContent();
@@ -174,7 +233,9 @@
             form.Add(new StringContent(SelectedColumn.ToString(CultureInfo.InvariantCulture)), "columnIndex");
             form.Add(new StringContent(SortAsNumber.ToString().ToLowerInvariant()), "numeric");
 
-            using var response = await Http.PostAsync("api/lab4/external-sort/run", form);
+            using var request = new CancellationTokenSource();
+            Request = request;
+            using var response = await Http.PostAsync("api/lab4/external-sort/run", form, request.Token);
             if (!response.IsSuccessStatusCode)
             {
                 Error = await response.Content.ReadAsStringAsync();
@@ -189,14 +250,11 @@
             }
             DownloadUrl = $"{Http.BaseAddress}api/lab4/external-sort/download/{Summary.Id}";
 
-            foreach (var line in Summary.Logs.Take(MaxLogLines))
-            {
-                VisibleLogs.Add(line);
-                await InvokeAsync(StateHasChanged);
-                if (DelayMs > 0) await Task.Delay(DelayMs);
-                else await Task.Yield();
-            }
+            LogUrl = $"{Http.BaseAddress}api/lab4/external-sort/log/{Summary.Id}";
+            LogIndex = Summary.Logs.Length > 0 ? 0 : -1;
+            ScrollPending = true;
         }
+        catch (OperationCanceledException) when (Disposed) { }
         catch (Exception ex)
         {
             Error = $"Не удалось выполнить сортировку. Проверь, что API-проект запущен. Подробности: {ex.Message}";
@@ -204,7 +262,65 @@
         finally
         {
             Running = false;
+            Request = null;
         }
+    }
+
+    private void PauseLog()
+    {
+        Playback?.Cancel();
+        Playing = false;
+    }
+
+    private void ShowLog(int index)
+    {
+        PauseLog();
+        LogIndex = Math.Clamp(index, 0, Math.Max(0, (Summary?.Logs.Length ?? 0) - 1));
+        ScrollPending = true;
+    }
+
+    private async Task PlayLogAsync()
+    {
+        if (Playing || Summary is null) return;
+        using var playback = new CancellationTokenSource();
+        Playback = playback;
+        Playing = true;
+        try
+        {
+            while (LogIndex < Summary.Logs.Length - 1)
+            {
+                await Task.Delay(Math.Max(DelayMs, 16), playback.Token);
+                LogIndex++;
+                ScrollPending = true;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(Playback, playback))
+            {
+                Playback = null;
+                Playing = false;
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!ScrollPending) return;
+        ScrollPending = false;
+        if (!FollowLog) return;
+        try { await JS.InvokeVoidAsync("algoLabSortDemo.scrollCurrent", LogContainer); }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    public void Dispose()
+    {
+        Disposed = true;
+        PauseLog();
+        Request?.Cancel();
     }
 
     /// <summary>Определяет разделитель по заголовку: «;», «,» или табуляция (вне кавычек).</summary>
@@ -256,5 +372,16 @@
         public int PassCount { get; set; }
         public string[] Headers { get; set; } = [];
         public string[] Logs { get; set; } = [];
+        public ExternalSortFrameDto?[] Frames { get; set; } = [];
+    }
+
+    private sealed class ExternalSortFrameDto
+    {
+        public string Title { get; set; } = "";
+        public string[] Sources { get; set; } = [];
+        public string?[] Records { get; set; } = [];
+        public string?[] Keys { get; set; } = [];
+        public int SelectedIndex { get; set; }
+        public string Output { get; set; } = "";
     }
 }

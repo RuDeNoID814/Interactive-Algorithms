@@ -48,6 +48,9 @@ public sealed class SortStep
     /// <summary>Индексы, которые нужно подсветить (сравниваемые или обмениваемые).</summary>
     public int[] Highlight { get; init; } = Array.Empty<int>();
 
+    /// <summary>Имена и позиции указателей именно на этом шаге.</summary>
+    public SortPointer[] Pointers { get; init; } = [];
+
     /// <summary>Индексы элементов, уже стоящих на своём окончательном месте.</summary>
     public int[] Sorted { get; init; } = Array.Empty<int>();
 
@@ -91,3 +94,5 @@ public sealed class SortStep
     /// <summary>Проверяет, подсвечен ли элемент на этом шаге.</summary>
     public bool IsHighlighted(int index) => Array.IndexOf(Highlight, index) >= 0;
 }
+
+public sealed record SortPointer(string Name, int Index, string Meaning);

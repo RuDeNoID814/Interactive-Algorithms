@@ -1,4 +1,4 @@
-﻿namespace AlgoLab.Api.Models;
+namespace AlgoLab.Api.Models;
 
 public class Experiment
 {
@@ -22,6 +22,12 @@ public class Experiment
     public double ApproximationCoefficient { get; set; }
 
     public double R2 { get; set; }
+
+    public double Mse { get; set; }
+
+    public string Metric { get; set; } = "time-ms";
+
+    public string CacheKey { get; set; } = "";
 
     public List<ExperimentPoint> Points { get; set; }
         = new();

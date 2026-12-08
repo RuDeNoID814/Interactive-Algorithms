@@ -5,7 +5,8 @@ using AlgoLab.Labs.Lab4.Part2_ExternalSorting;
 
 namespace AlgoLab.Api.Services;
 
-public sealed record ExternalSortSummary(string Id, long RowCount, int PassCount, string[] Headers, string[] Logs);
+public sealed record ExternalSortSummary(string Id, long RowCount, int PassCount, string[] Headers, string[] Logs, ExternalSortFrame?[] Frames);
+public sealed record ExternalSortFrame(string Title, string[] Sources, string?[] Records, string?[] Keys, int SelectedIndex, string Output);
 
 /// <summary>
 /// File-based merge sorting. Only one row from each current series is held while merging.
@@ -39,7 +40,7 @@ public sealed class ExternalSortService
         try
         {
             var inputPath = Path.Combine(directory, "input.csv");
-            var log = new List<string>();
+            using var log = new SortLog(Path.Combine(directory, "operations.log"));
             var (headers, rowCount, delimiter) = await NormalizeAndValidateAsync(upload, inputPath, columnIndex, numeric, cancellationToken);
             var key = new KeySpec(columnIndex, numeric, delimiter);
 
@@ -66,7 +67,7 @@ public sealed class ExternalSortService
 
             var id = Guid.NewGuid().ToString("N");
             _results[id] = new SortFile(sortedPath, directory, originalName, DateTimeOffset.UtcNow.AddHours(3));
-            return new ExternalSortSummary(id, rowCount, passes, headers, log.ToArray());
+            return new ExternalSortSummary(id, rowCount, passes, headers, log.ToArray(), log.Frames.ToArray());
         }
         catch
         {
@@ -155,7 +156,7 @@ public sealed class ExternalSortService
         long rows,
         KeySpec key,
         int fanIn,
-        List<string> log,
+        SortLog log,
         CancellationToken token)
     {
         if (rows <= 1)
@@ -174,7 +175,7 @@ public sealed class ExternalSortService
             Directory.CreateDirectory(passDirectory);
             var inputs = Enumerable.Range(0, fanIn).Select(i => Path.Combine(passDirectory, $"series-{i + 1}.csv")).ToArray();
             var output = Path.Combine(passDirectory, "merged.csv");
-            await DistributeFixedRunsAsync(source, inputs, rows, runLength, log, token);
+            await DistributeFixedRunsAsync(source, inputs, rows, runLength, key, log, token);
             AddLog(log, fanIn == 2
                 ? $"Проход {pass}: объединяем пары серий длиной до {runLength} записей."
                 : $"Проход {pass}: объединяем тройки серий длиной до {runLength} записей.");
@@ -199,7 +200,7 @@ public sealed class ExternalSortService
         return (source, pass);
     }
 
-    private static async Task DistributeFixedRunsAsync(string source, string[] paths, long rows, long runLength, List<string> log, CancellationToken token)
+    private static async Task DistributeFixedRunsAsync(string source, string[] paths, long rows, long runLength, KeySpec key, SortLog log, CancellationToken token)
     {
         using var reader = new StreamReader(source, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var header = await reader.ReadLineAsync(token) ?? "";
@@ -224,7 +225,8 @@ public sealed class ExternalSortService
                     await writer.WriteLineAsync(row.AsMemory(), token);
                     consumed++;
                 }
-                AddLog(log, $"Серия {runNumber + 1} → {Path.GetFileName(paths[(int)(runNumber % writers.Length)])}: {count} записей, «{Preview(firstRow)}» … «{Preview(lastRow)}».");
+                AddLog(log, $"Серия {runNumber + 1} → {Path.GetFileName(paths[(int)(runNumber % writers.Length)])}: {count} записей, «{Preview(firstRow)}» … «{Preview(lastRow)}».",
+                    Frame($"Серия {runNumber + 1}: {count} записей", ["Начало серии", "Конец серии"], [firstRow, lastRow], -1, paths[(int)(runNumber % writers.Length)], key));
                 runNumber++;
             }
         }
@@ -234,7 +236,7 @@ public sealed class ExternalSortService
         }
     }
 
-    private static async Task MergeTwoFilesAsync(string first, string second, string output, long rows, long runLength, KeySpec key, List<string> log, CancellationToken token)
+    private static async Task MergeTwoFilesAsync(string first, string second, string output, long rows, long runLength, KeySpec key, SortLog log, CancellationToken token)
     {
         using var a = new StreamReader(first, Encoding.UTF8);
         using var b = new StreamReader(second, Encoding.UTF8);
@@ -269,7 +271,8 @@ public sealed class ExternalSortService
                 else
                 {
                     var comparison = CompareRows(left!, right!, key);
-                    AddLog(log, $"Сравниваем «{Preview(left!)}» и «{Preview(right!)}». Берём {(comparison <= 0 ? "первую" : "вторую")} запись.");
+                    AddLog(log, $"Сравниваем «{Preview(left!)}» и «{Preview(right!)}». Берём {(comparison <= 0 ? "первую" : "вторую")} запись.",
+                        Frame("Сравнение голов двух серий", [first, second], [left, right], comparison <= 0 ? 0 : 1, output, key));
                     if (comparison <= 0)
                     {
                         await writer.WriteLineAsync(left!.AsMemory(), token);
@@ -287,7 +290,7 @@ public sealed class ExternalSortService
         }
     }
 
-    private static async Task MergeThreeFilesAsync(string[] inputs, string output, long rows, long runLength, KeySpec key, List<string> log, CancellationToken token)
+    private static async Task MergeThreeFilesAsync(string[] inputs, string output, long rows, long runLength, KeySpec key, SortLog log, CancellationToken token)
     {
         var readers = inputs.Select(path => new StreamReader(path, Encoding.UTF8)).ToArray();
         await using var writer = new StreamWriter(output, false, new UTF8Encoding(false));
@@ -329,7 +332,8 @@ public sealed class ExternalSortService
                         var candidates = Enumerable.Range(0, 3)
                             .Where(index => remaining[index] > 0)
                             .Select(index => $"серия {index + 1}: «{Preview(current[index]!)}»");
-                        AddLog(log, $"Сравниваем {string.Join("; ", candidates)}. Берём запись из серии {smallest + 1}.");
+                        AddLog(log, $"Сравниваем {string.Join("; ", candidates)}. Берём запись из серии {smallest + 1}.",
+                            Frame("Выбор наименьшей записи из трёх серий", inputs, current, smallest, output, key));
                     }
                     await writer.WriteLineAsync(current[smallest]!.AsMemory(), token);
                     remaining[smallest]--;
@@ -343,7 +347,7 @@ public sealed class ExternalSortService
         }
     }
 
-    private static async Task<(string A, string B, long Runs)> DistributeNaturalRunsAsync(string source, string directory, KeySpec key, int pass, List<string> log, CancellationToken token)
+    private static async Task<(string A, string B, long Runs)> DistributeNaturalRunsAsync(string source, string directory, KeySpec key, int pass, SortLog log, CancellationToken token)
     {
         var aPath = Path.Combine(directory, $"natural-{pass}-a.csv");
         var bPath = Path.Combine(directory, $"natural-{pass}-b.csv");
@@ -366,7 +370,8 @@ public sealed class ExternalSortService
             if (rowsInRun > 0 && CompareRows(previous, line, key) > 0)
             {
                 await currentWriter.WriteLineAsync(RunMarker.AsMemory(), token);
-                AddLog(log, $"Найдена естественная серия из {rowsInRun} записей: «{Preview(firstInRun)}» … «{Preview(previous)}».");
+                AddLog(log, $"Найдена естественная серия из {rowsInRun} записей: «{Preview(firstInRun)}» … «{Preview(previous)}».",
+                    Frame($"Естественная серия {runs + 1}: {rowsInRun} записей", ["Начало серии", "Конец серии"], [firstInRun, previous], -1, runs % 2 == 0 ? aPath : bPath, key));
                 runs++;
                 currentWriter = runs % 2 == 0 ? a : b;
                 rowsInRun = 0;
@@ -380,14 +385,15 @@ public sealed class ExternalSortService
         if (rowsInRun > 0)
         {
             await currentWriter.WriteLineAsync(RunMarker.AsMemory(), token);
-            AddLog(log, $"Найдена естественная серия из {rowsInRun} записей: «{Preview(firstInRun)}» … «{Preview(previous)}».");
+            AddLog(log, $"Найдена естественная серия из {rowsInRun} записей: «{Preview(firstInRun)}» … «{Preview(previous)}».",
+                    Frame($"Естественная серия {runs + 1}: {rowsInRun} записей", ["Начало серии", "Конец серии"], [firstInRun, previous], -1, runs % 2 == 0 ? aPath : bPath, key));
             runs++;
         }
         AddLog(log, $"Проход {pass}: обнаружено упорядоченных серий — {runs}.");
         return (aPath, bPath, runs);
     }
 
-    private static async Task<(string Path, long Runs)> MergeNaturalFilesAsync(string aPath, string bPath, string output, KeySpec key, List<string> log, CancellationToken token)
+    private static async Task<(string Path, long Runs)> MergeNaturalFilesAsync(string aPath, string bPath, string output, KeySpec key, SortLog log, CancellationToken token)
     {
         using var a = new StreamReader(aPath, Encoding.UTF8);
         using var b = new StreamReader(bPath, Encoding.UTF8);
@@ -415,13 +421,15 @@ public sealed class ExternalSortService
                 }
                 else if (CompareRows(left, right, key) <= 0)
                 {
-                    AddLog(log, $"Сравниваем «{Preview(left)}» и «{Preview(right)}»; берём первую запись.");
+                    AddLog(log, $"Сравниваем «{Preview(left)}» и «{Preview(right)}»; берём первую запись.",
+                        Frame("Сравнение голов естественных серий", [aPath, bPath], [left, right], 0, output, key));
                     await writer.WriteLineAsync(left.AsMemory(), token);
                     left = await ReadNaturalRunRowAsync(a, token);
                 }
                 else
                 {
-                    AddLog(log, $"Сравниваем «{Preview(left)}» и «{Preview(right)}»; берём вторую запись.");
+                    AddLog(log, $"Сравниваем «{Preview(left)}» и «{Preview(right)}»; берём вторую запись.",
+                        Frame("Сравнение голов естественных серий", [aPath, bPath], [left, right], 1, output, key));
                     await writer.WriteLineAsync(right.AsMemory(), token);
                     right = await ReadNaturalRunRowAsync(b, token);
                 }
@@ -450,7 +458,7 @@ public sealed class ExternalSortService
         return line is null || line == RunMarker ? null : line;
     }
 
-    private static async Task<(string Path, int Passes)> SortNaturalAsync(string source, string directory, long rows, KeySpec key, List<string> log, CancellationToken token)
+    private static async Task<(string Path, int Passes)> SortNaturalAsync(string source, string directory, long rows, KeySpec key, SortLog log, CancellationToken token)
     {
         if (rows == 0)
         {
@@ -591,10 +599,47 @@ public sealed class ExternalSortService
 
     private static string Preview(string row) => row.Length <= 70 ? row : row[..67] + "…";
 
-    private static void AddLog(List<string> log, string line)
+    private static void AddLog(SortLog log, string line, ExternalSortFrame? frame = null) => log.Write(line, frame);
+
+    private static ExternalSortFrame Frame(string title, string[] sources, string?[] records, int selected, string output, KeySpec key) =>
+        new(title, sources.Select(Path.GetFileName).Select(name => name ?? "").ToArray(),
+            records.Select(row => row is null ? null : row.Length <= 240 ? row : row[..237] + "…").ToArray(),
+            records.Select(row => row is null ? null : Preview(ParseCsvLine(row, key.Delimiter)[key.Column])).ToArray(),
+            selected, Path.GetFileName(output));
+
+    // Keep a small preview for the browser; the full action log goes to disk.
+    private sealed class SortLog(string path) : IDisposable
     {
-        if (log.Count < LogLimit) log.Add(line);
-        else if (log.Count == LogLimit) log.Add($"…Лог обрезан: показаны первые {LogLimit} действий. Результат в файле при этом полный.");
+        private readonly StreamWriter _writer = new(path, false, new UTF8Encoding(false));
+        private readonly List<string> _preview = [];
+
+        public List<ExternalSortFrame?> Frames { get; } = [];
+
+        public void Write(string line, ExternalSortFrame? frame)
+        {
+            _writer.WriteLine(line);
+            if (_preview.Count < LogLimit)
+            {
+                _preview.Add(line);
+                Frames.Add(frame);
+            }
+            else if (_preview.Count == LogLimit)
+            {
+                _preview.Add($"На экране первые {LogLimit} действий. Полный лог можно скачать отдельным файлом.");
+                Frames.Add(null);
+            }
+        }
+
+        public string[] ToArray() => _preview.ToArray();
+        public void Dispose() => _writer.Dispose();
+    }
+
+    public bool TryGetLog(string id, out string path)
+    {
+        path = "";
+        if (!TryGetResult(id, out _, out _) || !_results.TryGetValue(id, out var item)) return false;
+        path = Path.Combine(item.Directory, "operations.log");
+        return File.Exists(path);
     }
 
     private static void TryDeleteDirectory(string? path)

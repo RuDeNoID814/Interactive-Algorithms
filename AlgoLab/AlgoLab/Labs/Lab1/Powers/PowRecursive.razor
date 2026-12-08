@@ -1,4 +1,4 @@
-﻿@using System.Diagnostics
+@using System.Diagnostics
 @inherits AlgorithmExperimentBase
 
 <h3>Рекурсивное возведение в степень</h3>
@@ -91,7 +91,8 @@
                    OnUseCache="UseCachedResult" OnRecalculate="ForceRecalculate" />
 
 @code {
-    protected override string AlgorithmSlug => "power-recursive";
+    protected override string AlgorithmSlug => "pow-recursive";
+    protected override string MeasurementMetric => "steps";
     protected override string AlgorithmName => "Рекурсивное возведение в степень";
     protected override string AlgorithmComplexity => "O(n)";
     protected override ComplexityType ComplexityType => ComplexityType.Linear;

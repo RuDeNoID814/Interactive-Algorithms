@@ -34,6 +34,13 @@
 }
 else if (Result is not null)
 {
+    @if (Result.TraceTruncated)
+    {
+        <div class="alert alert-info mt-3">
+            Выражение вычислено полностью. Показаны первые @ExpressionService.MaxTraceSteps действий;
+            в снимке стека — до @ExpressionService.MaxShownStackValues значений.
+        </div>
+    }
     <div class="alert alert-success mt-3">
         Результат: <strong>@ExpressionService.Fmt(Result.Value)</strong>
     </div>

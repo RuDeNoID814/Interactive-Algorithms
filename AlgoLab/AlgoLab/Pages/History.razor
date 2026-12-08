@@ -37,6 +37,7 @@ else if (!string.IsNullOrWhiteSpace(error))
     <div class="alert alert-danger">
         @error
     </div>
+    <button class="btn btn-outline-primary" @onclick="Load">Повторить загрузку</button>
 }
 else if (experiments.Count == 0)
 {
@@ -85,10 +86,7 @@ else
 
                             <small class="text-muted">
 
-                                @experiment.CreatedAt
-                                .ToLocalTime()
-                                .ToString(
-                                "dd.MM.yyyy HH:mm")
+                                @(experiment.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"))
 
                             </small>
 
@@ -141,6 +139,11 @@ else
 
                         </p>
 
+                        <p class="text-muted small">
+                            Метрика: @(experiment.Metric == "steps" ? "количество шагов" : "время, мс").
+                            MSE: @experiment.Mse.ToString("G6")
+                        </p>
+
 
                         <a class="btn btn-primary"
                            href="@($"/history/{experiment.Id}")">
@@ -191,6 +194,7 @@ else
 
     private async Task Load()
     {
+        error = "";
         try
         {
             loading =

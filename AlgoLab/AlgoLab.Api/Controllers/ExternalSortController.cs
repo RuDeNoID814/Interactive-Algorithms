@@ -36,4 +36,11 @@ public sealed class ExternalSortController(ExternalSortService sortService) : Co
         if (!sortService.TryGetResult(id, out var path, out var name)) return NotFound("Результат не найден или срок хранения истёк.");
         return PhysicalFile(path, "text/csv; charset=utf-8", name);
     }
+    [HttpGet("log/{id}")]
+    public IActionResult DownloadLog(string id)
+    {
+        if (!sortService.TryGetLog(id, out var path)) return NotFound("Лог не найден или срок хранения истёк.");
+        return PhysicalFile(path, "text/plain; charset=utf-8", "sorting-log.txt");
+    }
+
 }

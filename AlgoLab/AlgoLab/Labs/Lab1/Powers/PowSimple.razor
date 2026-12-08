@@ -1,4 +1,4 @@
-﻿@using System.Diagnostics
+@using System.Diagnostics
 @inherits AlgorithmExperimentBase
 
 <h3>Простое возведение в степень</h3>
@@ -83,7 +83,8 @@
                    OnUseCache="UseCachedResult" OnRecalculate="ForceRecalculate" />
 
 @code {
-    protected override string AlgorithmSlug => "power-simple";
+    protected override string AlgorithmSlug => "pow-simple";
+    protected override string MeasurementMetric => "steps";
     protected override string AlgorithmName => "Простое возведение в степень";
     protected override string AlgorithmComplexity => "O(n)";
     protected override ComplexityType ComplexityType => ComplexityType.Linear;

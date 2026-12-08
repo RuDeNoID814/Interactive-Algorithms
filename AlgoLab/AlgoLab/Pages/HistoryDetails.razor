@@ -189,7 +189,7 @@ else if (experiment is not null)
                                  Title="@GetGraphTitle()"
                                  ApproximationName="@GetApproximationName()"
                                  XAxisTitle="@GetXAxisTitle()"
-                                 YAxisTitle="Среднее время выполнения, мс"
+                                 YAxisTitle="@MetricTitle"
                                  Height="520" />
 
             </div>
@@ -235,6 +235,8 @@ else if (experiment is not null)
 
                 </div>
 
+                <div><strong>Среднеквадратичная ошибка:</strong> MSE = @experiment.Mse.ToString("G6")</div>
+
             </div>
 
 
@@ -261,11 +263,11 @@ else if (experiment is not null)
                                 </th>
 
                                 <th>
-                                    Среднее время, мс
+                                    @MetricTitle
                                 </th>
 
                                 <th>
-                                    Аппроксимация, мс
+                                    Аппроксимация, @MetricUnit
                                 </th>
 
                             </tr>
@@ -545,6 +547,10 @@ else if (experiment is not null)
     private bool IsMatrix3D =>
         experiment?.AlgorithmSlug
         == "matrix-3d";
+
+    private bool IsSteps => experiment?.Metric == "steps";
+    private string MetricUnit => IsSteps ? "шаги" : "мс";
+    private string MetricTitle => IsSteps ? "Количество шагов" : "Среднее время выполнения, мс";
 
 
     // =====================================================

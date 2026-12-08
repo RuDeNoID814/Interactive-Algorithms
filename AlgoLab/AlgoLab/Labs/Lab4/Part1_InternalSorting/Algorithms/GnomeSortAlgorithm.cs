@@ -43,6 +43,7 @@ public static class GnomeSortAlgorithm
         {
             // Активный участок: уже расставленная часть плюс горшок, на который смотрит гном.
             tracer.SetRange(0, pos);
+            tracer.SetPointers(("pos−1", pos - 1, "сосед слева"), ("pos", pos, "позиция гнома"));
 
             string question = $"Гном на позиции {pos}: сравниваем соседей на позициях {pos - 1} и {pos}: " +
                               $"{tracer.ValueAt(pos - 1)} и {tracer.ValueAt(pos)}.";
@@ -59,6 +60,7 @@ public static class GnomeSortAlgorithm
                 // У самого начала ряда слева никого нет — идти назад некуда.
                 if (pos == 0)
                 {
+                    tracer.SetPointers(("pos", pos, "позиция гнома"));
                     tracer.Note("Гном дошёл до начала ряда: слева никого нет, поэтому он идёт вправо.");
                     pos = 1;
                 }

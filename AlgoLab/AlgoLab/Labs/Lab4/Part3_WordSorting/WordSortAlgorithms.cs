@@ -27,7 +27,7 @@ public sealed record WordSortResult
 
 /// <summary>
 /// Три алгоритма сортировки массива слов: быстрая сортировка Хоара (сравнительная)
-/// и два поразрядных — LSD-сортировка и ABC-сортировка (MSD, «американский флаг»).
+/// и два поразрядных — LSD-сортировка и ABC-сортировка (MSD с корзинами).
 /// </summary>
 /// <remarks>
 /// Все методы — обычные статические функции над <see cref="string"/>[]: они не знают
@@ -159,7 +159,7 @@ public static class WordSortAlgorithms
     }
 
     /// <summary>
-    /// ABC-сортировка (MSD-поразрядная, «американский флаг»): слова раскладываются
+    /// ABC-сортировка (MSD-поразрядная с корзинами): слова раскладываются
     /// по корзинам по ТЕКУЩЕМУ символу, начиная с первого, и каждая корзина
     /// сортируется рекурсивно по следующему символу.
     /// </summary>
@@ -171,59 +171,57 @@ public static class WordSortAlgorithms
     /// слов из корзин в общий массив. На обычных текстах глубина рекурсии мала:
     /// чаще всего уже на 2–3 символе каждая корзина содержит одинаковые слова.
     /// </remarks>
-    public static WordSortResult AbcSort(string[] words)
+    public static WordSortResult AbcSort(string[] words) => AbcSort(words, null);
+
+    // The optional observer is only used by the small teaching demo, not timings.
+    public static WordSortResult AbcSort(string[] words, Action<AbcSortStep>? observe)
     {
         var data = (string[])words.Clone();
         long views = 0, moves = 0;
+        var pending = new Stack<(int From, int To, int Depth)>();
+        pending.Push((0, data.Length, 0));
 
-        Sort(data, 0, data.Length, 0);
-
-        return new WordSortResult { Sorted = data, CharacterViews = views, Moves = moves };
-
-        // Сортирует участок [from, to) массива по символу на позиции depth.
-        void Sort(string[] a, int from, int to, int depth)
+        // An explicit stack also handles words with very long common prefixes.
+        while (pending.TryPop(out var part))
         {
-            if (to - from <= 1) return;
-
-            // 27 корзин: 0 — конец слова, 1..26 — буквы a..z.
+            var (from, to, depth) = part;
+            if (to - from <= 1) continue;
             var buckets = new List<string>[27];
             for (int b = 0; b < buckets.Length; b++) buckets[b] = [];
-
-            // Раскладываем слова участка по корзинам.
             for (int i = from; i < to; i++)
             {
-                int b = depth < a[i].Length ? a[i][depth] - 'a' + 1 : 0;
-                buckets[b].Add(a[i]);
+                buckets[Bucket(data[i], depth)].Add(data[i]);
                 views++;
             }
 
-            // Возвращаем корзины в массив по порядку: сначала слова, закончившиеся
-            // на предыдущем шаге, затем буквы по алфавиту.
             int pos = from;
             foreach (var bucket in buckets)
-            {
                 foreach (var word in bucket)
                 {
-                    a[pos++] = word;
+                    data[pos++] = word;
                     moves++;
                 }
-            }
 
-            // Рекурсивно сортируем каждую корзину по следующему символу.
-            // Нулевую корзину пропускаем: в ней лежат слова, которые уже закончились,
-            // а значит полностью совпали между собой — сортировать в них нечего.
-            // Без этого пропуска рекурсия никогда бы не остановилась.
-            pos = from + buckets[0].Count;
-            for (int b = 1; b < buckets.Length; b++)
+            if (observe is not null)
+                observe(new AbcSortStep(depth, (string[])data.Clone(),
+                    buckets.Select(bucket => bucket.ToArray()).ToArray(),
+                    $"Участок {from + 1}–{to}: распределяем по символу №{depth + 1}, затем собираем корзины по алфавиту."));
+
+            // Push rightmost buckets first so the leftmost one is processed next.
+            pos = to;
+            for (int b = buckets.Length - 1; b >= 1; b--)
             {
-                if (buckets[b].Count > 1)
-                    Sort(a, pos, pos + buckets[b].Count, depth + 1);
-                pos += buckets[b].Count;
+                pos -= buckets[b].Count;
+                if (buckets[b].Count > 1) pending.Push((pos, pos + buckets[b].Count, depth + 1));
             }
         }
+        observe?.Invoke(new AbcSortStep(-1, (string[])data.Clone(), [], "Готово: слова стоят в лексикографическом порядке."));
+        return new WordSortResult { Sorted = data, CharacterViews = views, Moves = moves };
     }
 
     /// <summary>Номер корзины для символа на позиции <paramref name="pos"/>: 0 — конец слова.</summary>
     private static int Bucket(string word, int pos) =>
         pos < word.Length ? word[pos] - 'a' + 1 : 0;
 }
+
+public sealed record AbcSortStep(int Position, string[] Words, string[][] Buckets, string Message);

@@ -7,50 +7,64 @@
         <div class="catalog-topic">
             <div class="catalog-title-row">
                 <h2>Лабораторная работа №4</h2>
-                <span class="catalog-count-badge">@Catalog.Length демонстраций</span>
+                <span class="catalog-count-badge">3 задания</span>
             </div>
-            <p class="catalog-subtitle">Внутренние и внешние сортировки</p>
+            <p class="catalog-subtitle">Внутренние сортировки, внешнее слияние и сортировка слов</p>
         </div>
     </div>
 
-    <div class="alert alert-light border">
-        <strong>Задание 1.</strong> Квадратичные и усовершенствованные алгоритмы внутренней
-        сортировки. Для каждого — пошаговый вывод с настраиваемой задержкой, подсветка сравниваемых
-        и переставляемых элементов, понятные пояснения и полный лог сравнений и перемещений.
-    </div>
+    <nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Задания лабораторной №4">
+        <a class="btn btn-outline-secondary btn-sm" href="lab4#task-1">1. Внутренние сортировки</a>
+        <a class="btn btn-outline-secondary btn-sm" href="lab4#task-2">2. Внешние сортировки</a>
+        <a class="btn btn-outline-secondary btn-sm" href="lab4#task-3">3. Сортировка слов</a>
+    </nav>
 
-    @foreach (var group in Catalog.GroupBy(item => item.Category))
+    @for (int task = 1; task <= 3; task++)
     {
-        <div class="algo-category">
-            <div class="algo-category-header">
-                <h4>@group.Key</h4>
-                <span class="algo-category-count">@group.Count() @AlgorithmsWord(group.Count())</span>
+        <section class="lab4-task" id="@($"task-{task}")" aria-labelledby="@($"task-title-{task}")">
+            <h3 id="@($"task-title-{task}")">@TaskTitle(task)</h3>
+            <p class="text-muted">@TaskDescription(task)</p>
+        @foreach (var group in Catalog.Where(item => item.Task == task).GroupBy(item => item.Category))
+        {
+            <div class="algo-category">
+                <div class="algo-category-header">
+                    <h4>@group.Key</h4>
+                    @if (task != 3)
+                    {
+                        <span class="algo-category-count">@group.Count() @AlgorithmsWord(group.Count())</span>
+                    }
+                </div>
+
+                <div class="algo-grid">
+                    @foreach (var demo in group)
+                    {
+                        <a href="@demo.Url" class="algo-card">
+
+                            <div class="algo-card-top">
+                                <span class="algo-card-complexity">@demo.Complexity</span>
+                                @if (demo.Task != 3)
+                                {
+                                <span class="sort-stability-badge @(demo.IsStable ? "sort-stability-yes" : "sort-stability-no")">
+                                    @(demo.IsStable ? "устойчивая" : "неустойчивая")
+                                </span>
+                                }
+                            </div>
+
+                            <h5>@demo.Name</h5>
+                            <p>@demo.Description</p>
+
+                            <div class="algo-card-foot">
+                                <span class="algo-card-formula">@demo.Formula</span>
+                                <span class="algo-card-arrow">&#8599;</span>
+                            </div>
+
+                        </a>
+                    }
+                </div>
             </div>
+        }
 
-            <div class="algo-grid">
-                @foreach (var demo in group)
-                {
-                    <a href="@demo.Url" class="algo-card">
-
-                        <div class="algo-card-top">
-                            <span class="algo-card-complexity">@demo.Complexity</span>
-                            <span class="sort-stability-badge @(demo.IsStable ? "sort-stability-yes" : "sort-stability-no")">
-                                @(demo.IsStable ? "устойчивая" : "неустойчивая")
-                            </span>
-                        </div>
-
-                        <h5>@demo.Name</h5>
-                        <p>@demo.Description</p>
-
-                        <div class="algo-card-foot">
-                            <span class="algo-card-formula">@demo.Formula</span>
-                            <span class="algo-card-arrow">&#8599;</span>
-                        </div>
-
-                    </a>
-                }
-            </div>
-        </div>
+        </section>
     }
 
     <!-- ========================================= -->
@@ -59,7 +73,7 @@
 
     <h4 class="mt-5">Сводная таблица</h4>
     <p class="text-muted small">
-        Сложность, дополнительная память и устойчивость внутренней и внешней сортировки.
+        Сложность, дополнительная память и устойчивость сортировок из заданий 1 и 2. Сравнение алгоритмов для слов — внутри задания 3.
     </p>
 
     <div class="table-responsive">
@@ -76,7 +90,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var demo in Catalog)
+                @foreach (var demo in Catalog.Where(item => item.Task != 3))
                 {
                     <tr>
                         <td>
@@ -104,7 +118,7 @@
     private static readonly CatalogEntry[] Catalog =
     [
         .. SortCatalog.All.Select(demo => new CatalogEntry(
-            $"/lab4/sort/{demo.Slug}", demo.Name, demo.Description, demo.Complexity, demo.Formula,
+            $"lab4/sort/{demo.Slug}", 1, demo.Name, demo.Description, demo.Complexity, demo.Formula,
             demo.Category, demo.BestCase, demo.AverageCase, demo.WorstCase, demo.Memory,
             demo.IsStable, demo.Stability)),
         Merge("direct", "Прямое слияние",
@@ -115,7 +129,11 @@
             "готовые серии → слияние", "O(n)", "O(n log n)", "до 2 текущих записей"),
         Merge("threeway", "Трёхпутевое слияние",
             "Объединяет по три серии, перенося строки таблицы целиком.",
-            "серия 1 + 2 + 3", "O(n log₃ n)", "O(n log₃ n)", "до 3 текущих записей")
+            "серия 1 + 2 + 3", "O(n log₃ n)", "O(n log₃ n)", "до 3 текущих записей"),
+        new("lab4/words", 3, "Сортировка слов и подсчёт повторений",
+            "QuickSort, ABC и Radix: текст, частоты слов и сравнение времени на одинаковых наборах.",
+            "QuickSort / ABC / Radix", "текст → слова → частоты", "Алгоритмы для слов",
+            "", "", "", "", false, "")
     ];
 
     /// <summary>Склоняет слово «алгоритм» по числу: 2 алгоритма, 5 алгоритмов.</summary>
@@ -132,11 +150,25 @@
 
     private static CatalogEntry Merge(string slug, string name, string description, string formula,
         string bestCase, string worstCase, string mergeBuffer) =>
-        new($"/lab4/merge/{slug}", name, description, worstCase, formula, SortCatalog.AdvancedGroup,
+        new($"lab4/merge/{slug}", 2, name, description, worstCase, formula, "Слияние записей из файлов",
             bestCase, worstCase, worstCase, $"При слиянии {mergeBuffer}, O(n) на диске",
             true, "Устойчивая");
 
-    private sealed record CatalogEntry(string Url, string Name, string Description, string Complexity,
+    private static string TaskTitle(int task) => task switch
+    {
+        1 => "Задание 1. Внутренние сортировки",
+        2 => "Задание 2. Внешние сортировки таблиц",
+        _ => "Задание 3. Сортировка слов"
+    };
+
+    private static string TaskDescription(int task) => task switch
+    {
+        1 => "Массив чисел: последовательные шаги, подсветка сравнений и перемещений, пояснения и регулируемая задержка.",
+        2 => "Таблица из CSV: выбор столбца, три метода слияния через вспомогательные файлы и сохранение результата.",
+        _ => "Разбиение текста на слова, лексикографическая сортировка, частоты и таблица замеров на 100–5000 словах и более."
+    };
+
+    private sealed record CatalogEntry(string Url, int Task, string Name, string Description, string Complexity,
         string Formula, string Category, string BestCase, string AverageCase, string WorstCase,
         string Memory, bool IsStable, string Stability);
 }

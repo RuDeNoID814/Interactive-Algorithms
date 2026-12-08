@@ -1,0 +1,136 @@
+@implements IDisposable
+@inject IJSRuntime JS
+
+<section class="abc-demo mt-4" aria-labelledby="abc-title">
+    <h5 id="abc-title">Пошаговая ABC-сортировка</h5>
+    <p class="text-muted small">Показываем первые 30 слов текущего текста, до 32 букв в каждом. Это отдельная учебная демонстрация: замеры выше выполняются на полном наборе без задержки и отрисовки.</p>
+    @if (Steps.Count > 0)
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <button class="btn btn-primary btn-sm" @onclick="PlayAsync" disabled="@(Playing || Index == Steps.Count - 1)">Пуск ABC</button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="Pause" disabled="@(!Playing)">Пауза</button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Show(Index - 1)" disabled="@(Index == 0)">← Шаг</button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Show(Index + 1)" disabled="@(Index == Steps.Count - 1)">Шаг →</button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Show(0)">В начало</button>
+            <label class="d-flex gap-2 align-items-center">Задержка, мс <input class="form-control form-control-sm" type="number" min="50" max="2000" step="50" @bind="Delay" /></label>
+        </div>
+        <p><strong>Шаг @(Index + 1) из @Steps.Count.</strong> @Current.Message</p>
+        <div class="abc-words" aria-label="Текущий порядок слов">
+            @foreach (var word in Current.Words)
+            {
+                <span class="abc-word">@word</span>
+            }
+        </div>
+        @if (Current.Buckets.Length > 0)
+        {
+            <div class="abc-buckets" aria-label="Корзины текущего разряда">
+                @for (int b = 0; b < Current.Buckets.Length; b++)
+                {
+                    var bucket = Current.Buckets[b];
+                    if (bucket.Length == 0) continue;
+                    <div class="abc-bucket">
+                        <h6>@(b == 0 ? "Конец слова" : ((char)('a' + b - 1)).ToString())</h6>
+                        @foreach (var word in bucket)
+                        {
+                            <div class="abc-bucket-word">
+                                @if (Current.Position < word.Length)
+                                {
+                                    <span>@word[..Current.Position]<mark>@word[Current.Position]</mark>@word[(Current.Position + 1)..]</span>
+                                }
+                                else
+                                {
+                                    <span>@word <span class="text-muted">∅</span></span>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        <div class="abc-log mt-3" @ref="LogContainer" tabindex="0" aria-label="Шаги ABC">
+            @for (int i = 0; i < Steps.Count; i++)
+            {
+                int step = i;
+                <button class="abc-log-row" data-current="@(Index == step ? "true" : "false")" @onclick="() => Show(step)">@(step + 1). @Steps[step].Message</button>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public string[] Words { get; set; } = [];
+    private string[]? BuiltFor;
+    private List<AbcSortStep> Steps = [];
+    private int Index;
+    private int Delay = 400;
+    private bool Playing;
+    private bool ScrollPending;
+    private ElementReference LogContainer;
+    private CancellationTokenSource? Playback;
+    private AbcSortStep Current => Steps[Index];
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(BuiltFor, Words)) return;
+        Pause();
+        BuiltFor = Words;
+        Steps = [];
+        Index = 0;
+        var sample = Words.Take(30).Select(word => word[..Math.Min(word.Length, 32)]).ToArray();
+        if (sample.Length == 0) return;
+        Steps.Add(new AbcSortStep(-1, sample, [], "Исходные слова. Начинаем группировку с первой буквы."));
+        WordSortAlgorithms.AbcSort(sample, step => Steps.Add(step));
+        ScrollPending = true;
+    }
+
+    private void Pause()
+    {
+        Playback?.Cancel();
+        Playing = false;
+    }
+
+    private void Show(int index)
+    {
+        Pause();
+        Index = Math.Clamp(index, 0, Steps.Count - 1);
+        ScrollPending = true;
+    }
+
+    private async Task PlayAsync()
+    {
+        if (Playing || Steps.Count == 0) return;
+        using var playback = new CancellationTokenSource();
+        Playback = playback;
+        Playing = true;
+        try
+        {
+            while (Index < Steps.Count - 1)
+            {
+                await Task.Delay(Math.Clamp(Delay, 50, 2000), playback.Token);
+                Index++;
+                ScrollPending = true;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(Playback, playback))
+            {
+                Playing = false;
+                Playback = null;
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!ScrollPending) return;
+        ScrollPending = false;
+        try { await JS.InvokeVoidAsync("algoLabSortDemo.scrollCurrent", LogContainer); }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    public void Dispose() => Pause();
+}

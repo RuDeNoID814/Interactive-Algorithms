@@ -43,6 +43,7 @@ public static class InsertionSortAlgorithm
             int key = tracer.ValueAt(i);
 
             // Берём ключ «в руку»: в массиве на позиции i образуется «дырка».
+            tracer.SetPointers(("i", i, "отсюда берём ключ"));
             tracer.Hold(i, $"Берём элемент {key} с позиции {i} «в руку» и ищем, куда его вставить.");
 
             int j = i - 1;
@@ -50,6 +51,7 @@ public static class InsertionSortAlgorithm
             // Идём влево и сдвигаем всё, что больше ключа.
             while (j >= 0)
             {
+                tracer.SetPointers(("i", i, "исходная позиция ключа"), ("j", j, "проверяем слева"));
                 string question = $"Сравниваем ключ {key} с элементом {tracer.ValueAt(j)} на позиции {j}.";
 
                 if (!tracer.HeldIsSmaller(j, question))
@@ -68,15 +70,16 @@ public static class InsertionSortAlgorithm
             // Ключ встаёт в освободившееся место. Если сдвигов не было,
             // он уже стоит правильно — перемещение не засчитываем.
             int target = j + 1;
+            tracer.SetPointers(("i", i, "исходная позиция ключа"), ("j+1", target, "место для ключа"));
 
             if (target == i)
             {
-                tracer.ReleaseHeld($"Ключ {key} уже больше всех элементов слева — оставляем его на позиции {i}.");
+                tracer.ReleaseHeld($"Ключ {key} не меньше всех элементов слева — оставляем его на позиции {i}.");
             }
             else
             {
                 tracer.PlaceHeld(target,
-                    $"Вставляем ключ {key} на позицию {target}: слева от него элементы не больше, справа — больше.");
+                    $"Вставляем ключ {key} на позицию {target}: слева от него элементы не больше, справа в обработанной части — больше.");
             }
 
             tracer.ClearRange();

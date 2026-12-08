@@ -104,33 +104,77 @@
 
     <div class="sort-stage">
 
-        @if (Current.HeldIndex >= 0)
-        {
-            <div class="sort-held-key">
-                Ключ для вставки: <strong>@Current.HeldValue</strong>
-            </div>
-        }
-
-        <div class="sort-bars">
+        <div class="sort-pointer-readout" aria-label="Текущие указатели">
+            @if (Current.Pointers.Length == 0 && Current.PivotIndex < 0 && Current.HeldIndex < 0)
+            {
+                <span>@(IsFinished ? "Сортировка завершена — указатели убраны." : "На этом шаге указателей нет. Нажми «Шаг вперёд».")</span>
+            }
+            @foreach (var pointer in Current.Pointers)
+            {
+                <span><strong>@pointer.Name = @pointer.Index</strong> — @pointer.Meaning</span>
+            }
+            @if (Current.PivotIndex >= 0)
+            {
+                <span><strong>P = @Current.PivotIndex</strong> — опора @Current.PivotValue</span>
+            }
+            @if (Current.HeldIndex >= 0)
+            {
+                <span><strong>Место @Current.HeldIndex</strong> — свободное место; ключ @Current.HeldValue в руке</span>
+            }
+        </div>
+        <div class="sort-array-layout @(Demo?.Slug == "sort-insertion" ? "sort-array-with-key" : "")">
+        <div class="sort-chart-scroll" @ref="_chartContainer" tabindex="0" aria-label="Массив с указателями; позиции считаются с нуля">
+        <div class="sort-bars" style="min-width:@(Current.Values.Length * 44)px">
             @for (int i = 0; i < Current.Values.Length; i++)
             {
                 int index = i;
+                string label = PointerLabel(index);
                 <div class="sort-bar-cell">
+                    @if (label.Length > 0 || index == Current.PivotIndex || index == Current.HeldIndex)
+                    {
+                        <div class="sort-pointer" data-pointer-index="@index" data-pointer-focus="@(Current.Highlight.Length > 0 && Current.Highlight[0] == index ? "true" : "false")" title="@PointerDescription(index)">
+                            @if (label.Length > 0) { <span class="sort-pointer-name">@label</span> }
+                            @if (index == Current.PivotIndex) { <span class="sort-pointer-role">опора</span> }
+                            @if (index == Current.HeldIndex) { <span class="sort-pointer-role">место</span> }
+                            <span class="sort-pointer-arrow" aria-hidden="true">↓</span>
+                        </div>
+                    }
                     @if (index == Current.HeldIndex)
                     {
                         <div class="sort-bar-slot" title="Позиция @index свободна"></div>
-                        <span class="sort-bar-value">·</span>
+                        <span class="sort-bar-value">пусто</span>
                     }
                     else
                     {
-                        <div class="sort-bar @BarClass(index)" style="height:@BarHeight(index)%"
+                        <div class="sort-bar @BarClass(index)" style="height:calc(var(--sort-plot-height) * @BarHeight(index) / 100)"
                              title="Позиция @index, значение @Current.Values[index]">
                         </div>
                         <span class="sort-bar-value">@Current.Values[index]</span>
                     }
+                    <span class="sort-bar-index" title="Индекс элемента">[@index]</span>
                 </div>
             }
         </div>
+        </div>
+        @if (Demo?.Slug == "sort-insertion")
+        {
+            <aside class="sort-held-column" aria-label="Вынутый ключ">
+                <strong>Ключ в руке</strong>
+                <div class="sort-held-chart">
+                    @if (Current.HeldIndex >= 0)
+                    {
+                        <div class="sort-held-bar" style="height:calc(var(--sort-plot-height) * @ValueHeight(Current.HeldValue) / 100)"><strong>@Current.HeldValue</strong></div>
+                    }
+                    else
+                    {
+                        <span class="sort-held-empty">Сейчас все элементы в массиве</span>
+                    }
+                </div>
+                <span class="sort-held-caption">@(Current.HeldIndex >= 0 ? "Временно вне ряда. Вернём на свободное место." : "При вставке здесь будет взятый элемент.")</span>
+            </aside>
+        }
+        </div>
+        <p class="text-muted small mt-2 mb-2">Стрелки показывают текущие позиции. Число под столбцом — значение, [число] — индекс с нуля.</p>
 
         <div class="sort-legend">
             <span class="sort-legend-item"><i class="sort-chip sort-chip-compare"></i> сравниваем</span>
@@ -284,6 +328,7 @@
 
         _builtFor = Demo;
         _stepIndex = 0;
+        _scrollLogPending = true;
     }
 
     /// <summary>Создаёт набор данных выбранного вида.</summary>
@@ -369,8 +414,9 @@
         if (Steps.Count == 0) return;
 
         _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        var token = _cts.Token;
+        var playback = new CancellationTokenSource();
+        _cts = playback;
+        var token = playback.Token;
 
         // Повторный запуск после завершения — начинаем с начала.
         if (IsFinished) _stepIndex = 0;
@@ -384,8 +430,8 @@
                 await Task.Delay(_delayMs, token);
                 _stepIndex++;
 
-                await InvokeAsync(StateHasChanged);
                 await ScrollLogAsync();
+                await InvokeAsync(StateHasChanged);
             }
         }
         catch (OperationCanceledException)
@@ -394,8 +440,13 @@
         }
         finally
         {
-            _isPlaying = false;
-            await InvokeAsync(StateHasChanged);
+            if (ReferenceEquals(_cts, playback))
+            {
+                _isPlaying = false;
+                await InvokeAsync(StateHasChanged);
+            }
+            playback.Dispose();
+            if (ReferenceEquals(_cts, playback)) _cts = null;
         }
     }
 
@@ -410,6 +461,7 @@
         _cts?.Cancel();
         _isPlaying = false;
         _stepIndex = 0;
+        _scrollLogPending = true;
         StateHasChanged();
     }
 
@@ -417,16 +469,16 @@
     {
         if (IsFinished) return;
         _stepIndex++;
-        StateHasChanged();
         _ = ScrollLogAsync();
+        StateHasChanged();
     }
 
     private void StepBack()
     {
         if (_stepIndex == 0) return;
         _stepIndex--;
-        StateHasChanged();
         _ = ScrollLogAsync();
+        StateHasChanged();
     }
 
     /// <summary>Переход к произвольному шагу по клику в логе.</summary>
@@ -435,16 +487,28 @@
         _cts?.Cancel();
         _isPlaying = false;
         _stepIndex = Math.Clamp(index, 0, Math.Max(Steps.Count - 1, 0));
-        StateHasChanged();
         _ = ScrollLogAsync();
+        StateHasChanged();
     }
 
     /// <summary>Прокручивает лог к текущей строке.</summary>
-    private async Task ScrollLogAsync()
+    private bool _scrollLogPending;
+    private ElementReference _chartContainer;
+
+    private Task ScrollLogAsync()
     {
+        _scrollLogPending = true;
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scrollLogPending) return;
+        _scrollLogPending = false;
         try
         {
             await JS.InvokeVoidAsync("algoLabSortDemo.scrollCurrent", _logContainer);
+            await JS.InvokeVoidAsync("algoLabSortDemo.scrollPointers", _chartContainer);
         }
         catch (JSException)
         {
@@ -460,16 +524,26 @@
     // ОФОРМЛЕНИЕ
     // =========================================
 
+    private string PointerLabel(int index)
+    {
+        var names = Current.Pointers.Where(p => p.Index == index).Select(p => p.Name).ToList();
+        if (Current.PivotIndex == index) names.Add("P");
+        return string.Join("/", names);
+    }
+
+    private string PointerDescription(int index) => string.Join("; ",
+        Current.Pointers.Where(p => p.Index == index).Select(p => $"{p.Name}: {p.Meaning}, индекс {p.Index}"));
+
     /// <summary>Высота столбца в процентах от максимального значения.</summary>
-    private string BarHeight(int index)
+    private string BarHeight(int index) => ValueHeight(Current.Values[index]);
+
+    private string ValueHeight(int value)
     {
         int max = 1;
         for (int i = 0; i < Current.Values.Length; i++)
             if (i != Current.HeldIndex && Current.Values[i] > max) max = Current.Values[i];
         if (Current.HeldIndex >= 0) max = Math.Max(max, Current.HeldValue);
-
-        double percent = 100.0 * Current.Values[index] / max;
-        return Math.Max(percent, 4).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        return Math.Max(100.0 * value / max, 4).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>CSS-класс столбца: подсветка сравнения, обмена, опорного и готовых элементов.</summary>

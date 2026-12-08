@@ -54,6 +54,17 @@ public sealed class MyStack<T>
         return sb.ToString();
     }
 
+    // Для небольшого снимка стека не копируем всю цепочку.
+    public IEnumerable<T> TopValues(int maximum)
+    {
+        int shown = 0;
+        for (var node = _head; node is not null && shown < maximum; node = node.Next)
+        {
+            yield return node.Value;
+            shown++;
+        }
+    }
+
     /// <summary>Элементы от вершины к основанию (для визуализации).</summary>
     public List<T> ToList()
     {

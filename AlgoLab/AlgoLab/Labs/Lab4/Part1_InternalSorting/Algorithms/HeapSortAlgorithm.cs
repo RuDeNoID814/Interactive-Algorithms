@@ -45,6 +45,7 @@ public static class HeapSortAlgorithm
         // просеивать не нужно — у них нет детей.
         for (int root = n / 2 - 1; root >= 0; root--)
         {
+            tracer.SetPointers(("R", root, "родитель"));
             tracer.Note($"Просеиваем поддерево с корнем на позиции {root} (значение {tracer.ValueAt(root)}).");
             SiftDown(tracer, root, n);
         }
@@ -58,6 +59,7 @@ public static class HeapSortAlgorithm
         {
             tracer.SetRange(0, end);
 
+            tracer.SetPointers(("R", 0, "корень кучи"), ("end", end, "конец кучи"));
             tracer.Swap(0, end,
                 $"Меняем местами корень {tracer.ValueAt(0)} и последний элемент кучи {tracer.ValueAt(end)}.");
 
@@ -82,6 +84,9 @@ public static class HeapSortAlgorithm
             // Позиции детей в двоичном дереве, уложенном в массив.
             int left = 2 * root + 1;
             int right = left + 1;
+            tracer.SetPointers(("R", root, "родитель"),
+                ("L", left < size ? left : -1, "левый ребёнок"),
+                ("П", right < size ? right : -1, "правый ребёнок"));
 
             // Индекс наибольшего среди родителя и детей.
             int largest = root;
@@ -110,6 +115,7 @@ public static class HeapSortAlgorithm
             }
 
             // Меняем родителя с самым большим ребёнком и продолжаем спуск.
+            tracer.SetPointers(("R", root, "родитель"), ("max", largest, "наибольший элемент"));
             tracer.Swap(root, largest,
                 $"{tracer.ValueAt(largest)} больше родителя — поднимаем его на позицию {root}.");
 

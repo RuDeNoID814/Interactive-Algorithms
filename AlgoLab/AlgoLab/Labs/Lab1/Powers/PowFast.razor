@@ -1,4 +1,4 @@
-﻿@using System.Diagnostics
+@using System.Diagnostics
 @inherits AlgorithmExperimentBase
 
 <h3>Быстрое (бинарное) возведение в степень</h3>
@@ -85,7 +85,8 @@
                    OnUseCache="UseCachedResult" OnRecalculate="ForceRecalculate" />
 
 @code {
-    protected override string AlgorithmSlug => "power-fast";
+    protected override string AlgorithmSlug => "pow-fast";
+    protected override string MeasurementMetric => "steps";
     protected override string AlgorithmName => "Быстрое возведение в степень";
     protected override string AlgorithmComplexity => "O(log n)";
     protected override ComplexityType ComplexityType => ComplexityType.Logarithmic;

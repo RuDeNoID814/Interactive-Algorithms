@@ -5,10 +5,17 @@ namespace AlgoLab.Labs.Lab3.Stack.Calculator;
 
 public sealed record PostfixStep(string Token, string Action, string StackState);
 
-public sealed record PostfixResult(double Value, List<PostfixStep> Steps);
+public sealed record PostfixResult(double Value, List<PostfixStep> Steps)
+{
+    public bool TraceTruncated { get; init; }
+}
 
 public static class ExpressionService
 {
+    public const int MaxTraceSteps = 300;
+    public const int MaxShownStackValues = 32;
+    public const int MaxExpressionLength = 2_000_000;
+
     private static readonly HashSet<string> Binary = new() { "+", "-", "*", ":", "/", "^" };
     private static readonly HashSet<string> Unary = new() { "ln", "cos", "sin", "sqrt", "neg" };
 
@@ -21,6 +28,9 @@ public static class ExpressionService
     /// <summary>Вычисляет «7 8 + 3 2 + /». Токены разделены пробелами. O(n) по числу токенов.</summary>
     public static PostfixResult EvaluatePostfix(string expression, bool trace = true)
     {
+        if (expression.Length > MaxExpressionLength)
+            throw new ArgumentException("Выражение слишком большое: используйте до 2 000 000 символов.");
+
         var steps = new List<PostfixStep>();
         var stack = new MyStack<double>();
         var tokens = expression.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
@@ -29,7 +39,8 @@ public static class ExpressionService
         foreach (var raw in tokens)
         {
             var t = raw.ToLowerInvariant();
-            string action;
+            bool capture = trace && steps.Count < MaxTraceSteps;
+            string action = "";
 
             if (Binary.Contains(t))
             {
@@ -49,7 +60,7 @@ public static class ExpressionService
                         r = a / b; break;
                 }
                 stack.Push(r);
-                action = $"{Fmt(a)} {raw} {Fmt(b)} = {Fmt(r)}";
+                if (capture) action = $"{Fmt(a)} {raw} {Fmt(b)} = {Fmt(r)}";
             }
             else if (Unary.Contains(t))
             {
@@ -70,7 +81,7 @@ public static class ExpressionService
                     default: r = -a; break;
                 }
                 stack.Push(r);
-                action = $"{raw}({Fmt(a)}) = {Fmt(r)}";
+                if (capture) action = $"{raw}({Fmt(a)}) = {Fmt(r)}";
             }
             else if (double.TryParse(raw, NumberStyles.Float, Inv, out var num))
             {
@@ -79,20 +90,23 @@ public static class ExpressionService
             }
             else throw new FormatException($"Неизвестный токен «{raw}».");
 
-            if (trace) steps.Add(new(raw, action, StackToString(stack)));
+            if (capture) steps.Add(new(raw, action, StackToString(stack)));
         }
 
         if (stack.Count != 1)
             throw new FormatException("В выражении лишние операнды (в стеке осталось больше одного значения).");
 
-        return new PostfixResult(stack.Pop(), steps);
+        return new PostfixResult(stack.Pop(), steps)
+        {
+            TraceTruncated = trace && tokens.Length > MaxTraceSteps
+        };
     }
 
     private static string StackToString(MyStack<double> s)
     {
-        var list = s.ToList();
-        list.Reverse(); // слева — основание, справа — вершина
-        return "[ " + string.Join("  ", list.Select(Fmt)) + " ]";
+        var values = s.TopValues(MaxShownStackValues).Reverse().Select(Fmt);
+        string hidden = s.Count > MaxShownStackValues ? "… " : "";
+        return "[ " + hidden + string.Join("  ", values) + " ]";
     }
 
     // ───────────── Инфикс → постфикс (алгоритм сортировочной станции) ─────────────
@@ -111,6 +125,9 @@ public static class ExpressionService
     /// <summary>«(2+3)*4» → «2 3 + 4 *». Поддержка + - * / : ^, унарного минуса, ln/sin/cos/sqrt, скобок.</summary>
     public static string InfixToPostfix(string infix)
     {
+        if (infix.Length > MaxExpressionLength)
+            throw new ArgumentException("Формула слишком большая: используйте до 2 000 000 символов.");
+
         var output = new List<string>();
         var ops = new MyStack<string>();
         bool expectOperand = true; // для различения унарного и бинарного минуса
@@ -123,8 +140,16 @@ public static class ExpressionService
 
             if (char.IsDigit(c) || c == '.')
             {
+                if (!expectOperand)
+                    throw new FormatException($"Перед числом в позиции {i + 1} нужен оператор.");
                 int start = i;
                 while (i < infix.Length && (char.IsDigit(infix[i]) || infix[i] == '.')) i++;
+                if (i < infix.Length && infix[i] is 'e' or 'E')
+                {
+                    i++;
+                    if (i < infix.Length && infix[i] is '+' or '-') i++;
+                    while (i < infix.Length && char.IsDigit(infix[i])) i++;
+                }
                 var num = infix[start..i];
                 if (!double.TryParse(num, NumberStyles.Float, Inv, out _))
                     throw new FormatException($"Некорректное число «{num}».");
@@ -133,21 +158,31 @@ public static class ExpressionService
             }
             else if (char.IsLetter(c))
             {
+                if (!expectOperand)
+                    throw new FormatException($"Перед функцией в позиции {i + 1} нужен оператор.");
                 int start = i;
                 while (i < infix.Length && char.IsLetter(infix[i])) i++;
                 var name = infix[start..i].ToLowerInvariant();
                 if (!IsFunc(name)) throw new FormatException($"Неизвестная функция «{infix[start..i]}».");
+                int next = i;
+                while (next < infix.Length && char.IsWhiteSpace(infix[next])) next++;
+                if (next >= infix.Length || infix[next] != '(')
+                    throw new FormatException($"После функции {name} нужны скобки: {name}(число).");
                 ops.Push(name);
                 expectOperand = true;
             }
             else if (c == '(')
             {
+                if (!expectOperand)
+                    throw new FormatException($"Перед скобкой в позиции {i + 1} нужен оператор.");
                 ops.Push("(");
                 expectOperand = true;
                 i++;
             }
             else if (c == ')')
             {
+                if (expectOperand)
+                    throw new FormatException("Пустые скобки или отсутствует операнд перед закрывающей скобкой.");
                 while (!ops.IsEmpty() && ops.Top() != "(") output.Add(ops.Pop());
                 if (ops.IsEmpty()) throw new FormatException("Лишняя закрывающая скобка.");
                 ops.Pop(); // «(»
@@ -160,7 +195,14 @@ public static class ExpressionService
                 string op = c.ToString();
                 if (expectOperand)
                 {
-                    if (c == '-') op = "neg";
+                    if (c == '-')
+                    {
+                        // Минус начинает новый операнд: ожидающая степень ещё не готова.
+                        // 2^-2 -> 2 2 neg ^, а -2^2 -> 2 2 ^ neg.
+                        ops.Push("neg");
+                        i++;
+                        continue;
+                    }
                     else if (c == '+') { i++; continue; } // унарный плюс игнорируем
                     else throw new FormatException($"Неожиданный оператор «{c}» в позиции {i + 1}.");
                 }

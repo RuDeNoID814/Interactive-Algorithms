@@ -51,6 +51,7 @@ public static class QuickSortAlgorithm
         // Один элемент — он уже стоит на своём месте.
         if (lo == hi)
         {
+            tracer.SetPointers();
             tracer.MarkSorted(lo, $"В части остался один элемент {tracer.ValueAt(lo)} — он уже на своём месте.");
             return;
         }

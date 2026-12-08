@@ -54,6 +54,7 @@ else if (!string.IsNullOrWhiteSpace(error))
     <div class="alert alert-danger">
         @error
     </div>
+    <button class="btn btn-outline-primary" @onclick="OnInitializedAsync">Повторить загрузку</button>
 }
 else if (available.Count == 0)
 {
@@ -133,6 +134,7 @@ else
 
                                 <input class="form-check-input"
                                        type="checkbox"
+                                       disabled="@comparing"
                                        checked="@selectedIds.Contains(item.Id)"
                                        @onchange="e => Toggle(
                                                                            item.Id,
@@ -244,7 +246,7 @@ else
 
         <button class="btn btn-outline-secondary"
                 @onclick="ClearSelection"
-                disabled="@(selectedIds.Count == 0)">
+                disabled="@(selectedIds.Count == 0 || comparing)">
 
             Очистить выбор
 
@@ -266,6 +268,10 @@ else
     <!-- ===================================== -->
     <!-- COMPARISON GRAPH                    -->
     <!-- ===================================== -->
+    @if (!string.IsNullOrWhiteSpace(plotError))
+    {
+        <div class="alert alert-warning mt-2">@plotError</div>
+    }
     @if (comparisonReady)
     {
         <div class="mt-5">
@@ -282,18 +288,6 @@ else
                 border:1px solid #e5e7eb;
                 border-radius:8px;">
             </div>
-
-
-            @if (!string.IsNullOrWhiteSpace(plotError))
-            {
-                <div class="alert alert-warning mt-2">
-
-                    Ошибка графика:
-
-                    @plotError
-
-                </div>
-            }
 
 
             <div class="mt-4">
@@ -479,6 +473,7 @@ else
     protected override async Task
         OnInitializedAsync()
     {
+        error = "";
         try
         {
             loading =
@@ -527,6 +522,7 @@ else
         int id,
         bool selected)
     {
+        if (comparing) return;
         if (selected)
         {
             selectedIds.Add(
@@ -546,6 +542,7 @@ else
 
     private void ClearSelection()
     {
+        if (comparing) return;
         selectedIds.Clear();
 
         loadedExperiments.Clear();
@@ -564,8 +561,11 @@ else
 
     private async Task Compare()
     {
-        if (selectedIds.Count < 2)
+        if (comparing || selectedIds.Count < 2)
             return;
+
+        var ids = selectedIds.ToArray();
+        error = "";
 
 
         comparing =
@@ -591,7 +591,7 @@ else
         {
 
             foreach (int id
-                in selectedIds)
+                in ids)
             {
                 var experiment =
                     await HistoryService
@@ -624,6 +624,12 @@ else
                 return;
             }
 
+
+            if (loadedExperiments.Select(e => e.Metric).Distinct().Count() != 1)
+            {
+                plotError = "Выберите эксперименты с одинаковой метрикой: время сравнивается со временем, шаги — с шагами.";
+                return;
+            }
 
             comparisonReady =
                 true;
@@ -699,7 +705,8 @@ else
             await JS.InvokeVoidAsync(
                 "algoLabPlotly.drawHistoryComparison",
                 comparisonPlotId,
-                series);
+                series,
+                loadedExperiments.FirstOrDefault()?.Metric ?? "time-ms");
         }
         catch (Exception ex)
         {

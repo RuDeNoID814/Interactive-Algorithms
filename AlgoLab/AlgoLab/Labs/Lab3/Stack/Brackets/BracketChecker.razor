@@ -25,6 +25,14 @@
 {
     <div class="alert @(Result.Balanced ? "alert-success" : "alert-danger") mt-3">@Result.Message</div>
 
+    @if (Result.TraceTruncated)
+    {
+        <div class="alert alert-info">
+            Проверка выполнена полностью. Показаны первые @BracketValidator.MaxTraceSteps действий;
+            в снимке стека — до @BracketValidator.MaxShownStackValues скобок.
+        </div>
+    }
+
     @if (Result.Steps.Count > 0)
     {
         <div class="table-responsive" style="max-height:340px; overflow:auto;">

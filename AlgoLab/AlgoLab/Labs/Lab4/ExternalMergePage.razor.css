@@ -1,5 +1,18 @@
 .merge-page { max-width: 1120px; }
 .merge-delay { display: block; max-width: 440px; color: var(--ink-soft); font-size: .9rem; }
-.merge-log-body { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.merge-log-body { max-height: 360px; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .merge-log-line { padding: .45rem .7rem; border-bottom: 1px solid var(--border); font-size: .88rem; }
 .merge-log-line:last-child { border-bottom: 0; }
+
+.merge-log-line { overflow-wrap: anywhere; }
+.merge-log-line-current { background: var(--accent-soft, #eaf1ff); color: var(--ink); font-weight: 500; }
+
+.merge-frame { overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: .4rem; padding: 1rem; background: var(--surface); }
+.merge-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .75rem; }
+.merge-source { border: 1px solid var(--border); border-radius: .35rem; padding: .75rem; min-width: 0; }
+.merge-source-selected { border-color: #198754; background: #edf9f1; }
+.merge-key { margin-block: .4rem; font-weight: 600; }
+.merge-frame code { display: block; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
+.merge-picked { display: block; color: #146c43; font-size: .85rem; margin-top: .5rem; }
+.merge-output { padding: .75rem; background: var(--accent-soft, #eaf1ff); border-radius: .35rem; }
+.merge-output > * { display: block; }

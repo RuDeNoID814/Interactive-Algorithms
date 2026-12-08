@@ -473,3 +473,5 @@
         grid-template-columns: 1fr;
     }
 }
+
+.sort-log, .ext-log { overflow-anchor: none; overscroll-behavior: contain; }

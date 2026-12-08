@@ -17,6 +17,17 @@ public sealed class SortTracer
     private readonly int[] _data;
     private readonly List<SortStep> _steps = new();
     private readonly SortedSet<int> _sorted = new();
+    private SortPointer[] _pointers = [];
+
+    public void SetPointers(params (string Name, int Index, string Meaning)[] pointers) =>
+        _pointers = pointers.Where(p => p.Index >= 0 && p.Index < _data.Length)
+            .Select(p => new SortPointer(p.Name, p.Index, p.Meaning)).ToArray();
+
+    private void MovePointer(string name, int index, string meaning)
+    {
+        _pointers = _pointers.Where(p => p.Name != name)
+            .Append(new SortPointer(name, index, meaning)).ToArray();
+    }
 
     private int _rangeLeft = -1;
     private int _rangeRight = -1;
@@ -71,6 +82,7 @@ public sealed class SortTracer
     {
         _rangeLeft = left;
         _rangeRight = right;
+        _pointers = [];
     }
 
     /// <summary>Снимает разметку активного участка (в лог не пишется).</summary>
@@ -78,6 +90,7 @@ public sealed class SortTracer
     {
         _rangeLeft = -1;
         _rangeRight = -1;
+        _pointers = [];
     }
 
     // =========================================
@@ -103,6 +116,7 @@ public sealed class SortTracer
     /// <summary>Сравнивает элемент с опорным: истина, если элемент меньше опорного.</summary>
     public bool IsBelowPivot(int index, string message)
     {
+        MovePointer("i", index, "идёт слева вправо");
         Comparisons++;
         Capture(SortStepKind.Compare, message, new[] { index });
         return _data[index] < _pivotValue;
@@ -111,6 +125,7 @@ public sealed class SortTracer
     /// <summary>Сравнивает элемент с опорным: истина, если элемент больше опорного.</summary>
     public bool IsAbovePivot(int index, string message)
     {
+        MovePointer("j", index, "идёт справа влево");
         Comparisons++;
         Capture(SortStepKind.Compare, message, new[] { index });
         return _data[index] > _pivotValue;
@@ -252,6 +267,7 @@ public sealed class SortTracer
             Kind = kind,
             Values = (int[])_data.Clone(),
             Highlight = highlight,
+            Pointers = (SortPointer[])_pointers.Clone(),
             Sorted = _sorted.ToArray(),
             PivotIndex = _pivotIndex,
             PivotValue = _pivotValue,

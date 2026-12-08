@@ -1,4 +1,4 @@
-﻿using System.Net.Http.Json;
+using System.Net.Http.Json;
 using AlgoLab.Models;
 
 namespace AlgoLab.Services;
@@ -66,10 +66,12 @@ public class ExperimentHistoryService
     // Вызов нового эндпоинта
 
     public async Task<ExperimentDto?> FindByParametersAsync(
-        string slug, int maxN, int step, int runs)
+        string slug, int maxN, int step, int runs,
+        string metric = "time-ms", string cacheKey = "")
     {
         var response = await _http.GetAsync(
-            $"api/experiments/search?slug={slug}&maxN={maxN}&step={step}&runs={runs}");
+            $"api/experiments/search?slug={Uri.EscapeDataString(slug)}&maxN={maxN}&step={step}&runs={runs}"
+            + $"&metric={Uri.EscapeDataString(metric)}&cacheKey={Uri.EscapeDataString(cacheKey)}");
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {

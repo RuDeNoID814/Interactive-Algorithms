@@ -1,4 +1,4 @@
-﻿using AlgoLab.Models;
+using AlgoLab.Models;
 
 namespace AlgoLab.Services;
 
@@ -23,7 +23,9 @@ public class ExperimentSaveService
         IReadOnlyList<BenchmarkPoint> points,
         ApproximationResult approximation,
         IReadOnlyList<BenchmarkPoint>? individualRuns = null,
-        IReadOnlyList<MatrixSurfacePoint>? surfacePoints = null)
+        IReadOnlyList<MatrixSurfacePoint>? surfacePoints = null,
+        string metric = "time-ms",
+        string cacheKey = "")
     {
         var experiment =
             new ExperimentDto
@@ -34,12 +36,15 @@ public class ExperimentSaveService
                 MaxN = maxN,
                 Step = step,
                 Runs = runs,
+                Metric = metric,
+                CacheKey = cacheKey,
 
                 ApproximationCoefficient =
                     approximation.Coefficient,
 
                 R2 =
-                    approximation.R2
+                    approximation.R2,
+                Mse = ApproximationService.CalculateMse(points, approximation.Points)
             };
 
 
@@ -47,12 +52,15 @@ public class ExperimentSaveService
         // ОБЫЧНЫЕ 2D-ТОЧКИ
         // =========================================
 
+        var approximationTimes = new Dictionary<int, double>();
+        foreach (var point in approximation.Points)
+        {
+            approximationTimes.TryAdd(point.N, point.TimeMs);
+        }
+
         foreach (var point in points)
         {
-            var approximate =
-                approximation.Points
-                    .FirstOrDefault(
-                        p => p.N == point.N);
+            approximationTimes.TryGetValue(point.N, out double approximationTimeMs);
 
 
             experiment.Points.Add(
@@ -66,7 +74,7 @@ public class ExperimentSaveService
                         point.TimeMs,
 
                     ApproximationTimeMs =
-                        approximate?.TimeMs ?? 0,
+                        approximationTimeMs,
 
                     IsAverage = true,
                     Is3D = false
@@ -136,11 +144,10 @@ public class ExperimentSaveService
             .SaveAsync(experiment);
     }
 
-    // хз чо это
+    // Кэш различает метрику и дополнительные параметры алгоритма.
 
-    public async Task<ExperimentDto?> CheckCacheAsync(
-        string slug, int maxN, int step, int runs)
-    {
-        return await _historyService.FindByParametersAsync(slug, maxN, step, runs);
-    }
+    public Task<ExperimentDto?> CheckCacheAsync(
+        string slug, int maxN, int step, int runs,
+        string metric = "time-ms", string cacheKey = "")
+        => _historyService.FindByParametersAsync(slug, maxN, step, runs, metric, cacheKey);
 }

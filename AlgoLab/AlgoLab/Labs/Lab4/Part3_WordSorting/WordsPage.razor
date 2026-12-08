@@ -1,9 +1,11 @@
 @page "/lab4/words"
 @using System.Globalization
 @using AlgoLab.Labs.Lab4.Part3_WordSorting
+@using AlgoLab.Labs.Lab4.Part3_WordSorting.UI
+@implements IDisposable
 
 <div class="algo-page-header">
-    <a href="/lab4" class="back-link">← Сортировки</a>
+    <a href="lab4" class="back-link">← Сортировки</a>
     <span class="algo-page-complexity">O(n log n) и O(n·k)</span>
     <h2>Задание 3. Сортировка слов текста и подсчёт частот</h2>
     <p class="algo-page-desc">
@@ -33,9 +35,9 @@
         </p>
         <p class="text-body mb-0">
             Быстрая сортировка Хоара сравнивает слова целиком, «как в словаре». Поразрядные
-            алгоритмы (LSD и ABC) вообще не сравнивают слова: они смотрят на буквы — сначала
-            на первую, потом на вторую и так далее — и раскладывают слова по корзинам,
-            как карточки по ящикам с буквами.
+            алгоритмы раскладывают слова по буквенным корзинам: ABC начинает с первой буквы,
+            LSD — с последней позиции и идёт к первой. У LSD каждый проход устойчивый,
+            поэтому порядок предыдущих проходов сохраняется.
         </p>
     </div>
 
@@ -62,7 +64,7 @@
                         <tr>
                             <th>ABC-сортировка</th>
                             <td>
-                                Поразрядная сортировка от первой буквы (MSD, «американский флаг»).
+                                Поразрядная сортировка от первой буквы (MSD с корзинами).
                                 Рекурсивно делит слова по корзинам букв.
                             </td>
                         </tr>
@@ -103,7 +105,7 @@
         <InputFile OnChange="OnFileSelected" class="form-control mb-3" accept=".txt" />
 
         <label class="form-label">Число слов для генерации</label>
-        <input type="number" min="10" max="200000" step="10" class="form-control mb-3" @bind="GenerateWords" />
+        <input type="number" min="10" max="50000" step="10" class="form-control mb-3" @bind="GenerateWords" />
 
         <div class="d-grid gap-2">
             <button class="btn btn-outline-secondary" @onclick="LoadSample">Пример текста</button>
@@ -200,6 +202,8 @@
         </div>
     </div>
 
+    <AbcDemo Words="Words" />
+
     <!-- ========================================= -->
     <!-- 3. ЧАСТОТЫ                                -->
     <!-- ========================================= -->
@@ -249,8 +253,8 @@
                 </tr>
             </thead>
             <tbody>
-                @{ int number = 0; }
-                @foreach (var item in QuickReport.Items)
+                @{ int number = FrequencyPage * FrequencyPageSize; }
+                @foreach (var item in QuickReport.Items.Skip(FrequencyPage * FrequencyPageSize).Take(FrequencyPageSize))
                 {
                     number++;
                     <tr>
@@ -262,6 +266,11 @@
                 }
             </tbody>
         </table>
+    </div>
+    <div class="d-flex align-items-center flex-wrap gap-2 mt-2">
+        <button class="btn btn-outline-secondary btn-sm" @onclick="() => FrequencyPage--" disabled="@(FrequencyPage == 0)">← Назад</button>
+        <span class="text-muted small">Страница @(FrequencyPage + 1) из @FrequencyPages · по @FrequencyPageSize слов</span>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="() => FrequencyPage++" disabled="@(FrequencyPage + 1 >= FrequencyPages)">Далее →</button>
     </div>
 }
 
@@ -280,7 +289,7 @@
 <div class="row g-3 mb-3">
     <div class="col-md-4">
         <label class="form-label">Максимум слов</label>
-        <input type="number" min="100" max="200000" step="100" class="form-control"
+        <input type="number" min="5000" max="50000" step="100" class="form-control"
                @bind="MaxWords" disabled="@Running" />
     </div>
     <div class="col-md-4">
@@ -291,7 +300,7 @@
     </div>
     <div class="col-md-4">
         <label class="form-label">Запусков на точку</label>
-        <input type="number" min="1" max="20" class="form-control"
+        <input type="number" min="1" max="10" class="form-control"
                @bind="RunsPerPoint" disabled="@Running" />
     </div>
 </div>
@@ -312,6 +321,7 @@
 <button class="btn btn-success" @onclick="RunBenchmarkAsync" disabled="@Running">
     @(Running ? "Выполняется..." : "Запустить замеры")
 </button>
+<button class="btn btn-outline-secondary ms-2" @onclick="CancelBenchmark" disabled="@(!Running)">Остановить замеры</button>
 
 @if (Running)
 {
@@ -453,6 +463,16 @@
     ];
 
     /// <summary>Текст, который введён или сгенерирован.</summary>
+    private const int MaxInputWords = 50000;
+    private const int MaxWordLength = 128;
+    private const int FrequencyPageSize = 100;
+    private int FrequencyPage;
+    private int FrequencyPages => Math.Max(1, (QuickReport.Items.Count + FrequencyPageSize - 1) / FrequencyPageSize);
+    private CancellationTokenSource? BenchmarkCancellation;
+
+    public void Dispose() => BenchmarkCancellation?.Cancel();
+    private void CancelBenchmark() => BenchmarkCancellation?.Cancel();
+
     private string InputText { get; set; } = WordTextProvider.SampleText;
 
     /// <summary>Число слов для генерации текста.</summary>
@@ -540,9 +560,9 @@
     {
         InputError = "";
 
-        if (GenerateWords < 1)
+        if (GenerateWords < 1 || GenerateWords > MaxInputWords)
         {
-            InputError = "Число слов должно быть больше нуля.";
+            InputError = "Для интерактивного разбора укажи от 1 до 50 000 слов.";
             return;
         }
 
@@ -555,7 +575,23 @@
     {
         InputError = "";
 
-        Words = WordTextProvider.SplitWords(InputText);
+        Runs = new();
+        Words = [];
+        QuickReport = new WordFrequencyReport { Items = [] };
+        FrequencyPage = 0;
+        SortedPreview = "";
+        if (InputText.Length > 2_000_000)
+        {
+            InputError = "Для браузерного разбора возьми текст до 2 миллионов символов.";
+            return;
+        }
+        var parsed = WordTextProvider.SplitWords(InputText);
+        if (parsed.Length > MaxInputWords || parsed.Any(word => word.Length > MaxWordLength))
+        {
+            InputError = "Допускается до 50 000 слов, длина одного слова — до 128 букв.";
+            return;
+        }
+        Words = parsed;
 
         if (Words.Length == 0)
         {
@@ -584,33 +620,47 @@
 
         BenchError = "";
 
-        if (MaxWords < 1 || RunsPerPoint < 1)
+        if (MaxWords < 5000 || MaxWords > 50000 || StepWords < 0 || RunsPerPoint < 1 || RunsPerPoint > 10)
         {
-            BenchError = "Максимум слов и число запусков должны быть больше нуля.";
+            BenchError = "Максимум: 5000–50 000 слов; шаг неотрицательный; запусков на точку: 1–10.";
             return;
         }
 
+        var sizes = WordBenchmark.BuildSizes(MaxWords, StepWords);
+        if (sizes.Count > 60)
+        {
+            BenchError = "Получилось больше 60 точек. Увеличь шаг или поставь 0 для обязательного набора.";
+            return;
+        }
+        using var cancellation = new CancellationTokenSource();
+        BenchmarkCancellation = cancellation;
         Running = true;
+        PrimaryPoints = new();
+        SecondaryPoints = new();
         Rows = new();
         Progress = 0;
 
         try
         {
-            var sizes = WordBenchmark.BuildSizes(MaxWords, StepWords);
             int done = 0;
 
             foreach (int size in sizes)
             {
                 // Отдаём управление браузеру, иначе полоса прогресса «замрёт» до конца замеров.
-                await Task.Yield();
-
+                await Task.Delay(1, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
                 Rows.Add(WordBenchmark.Measure(size, RunsPerPoint));
+                RebuildChart();
                 done++;
                 Progress = 100.0 * done / sizes.Count;
                 StateHasChanged();
             }
 
             RebuildChart();
+        }
+        catch (OperationCanceledException)
+        {
+            BenchError = "Замеры остановлены. Выполненные точки сохранены в таблице и на графике.";
         }
         catch (Exception ex)
         {
@@ -619,6 +669,7 @@
         finally
         {
             Running = false;
+            BenchmarkCancellation = null;
         }
     }
 
