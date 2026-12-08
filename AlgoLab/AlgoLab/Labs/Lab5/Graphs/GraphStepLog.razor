@@ -1,0 +1,20 @@
+<div class="step-log">
+    <h3>История шагов</h3>
+    <p>Нажмите на запись, чтобы вернуться к этому состоянию.</p>
+    <ol aria-label="История шагов алгоритма">
+        @for (int i = 0; i <= CurrentIndex && i < Messages.Count; i++)
+        {
+            int index = i;
+            <li class="@(index == CurrentIndex ? "current" : "")">
+                <button type="button" aria-current="@(index == CurrentIndex ? "step" : null)"
+                        @onclick="() => StepSelected.InvokeAsync(index)">@Messages[index]</button>
+            </li>
+        }
+    </ol>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Messages { get; set; } = [];
+    [Parameter] public int CurrentIndex { get; set; }
+    [Parameter] public EventCallback<int> StepSelected { get; set; }
+}

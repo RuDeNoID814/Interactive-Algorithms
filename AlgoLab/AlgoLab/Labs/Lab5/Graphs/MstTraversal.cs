@@ -16,13 +16,15 @@ public sealed record MstStep(
 /// <summary>
 /// Алгоритм Прима, разложенный на шаги для пошаговой демонстрации.
 /// Дерево растёт из одной вершины: на каждом шаге берётся минимальное ребро,
-/// соединяющее построенную часть с новой вершиной. Рёбра рассматриваются как
-/// неориентированные — остовное дерево определено только для неориентированного графа.
+/// соединяющее построенную часть с новой вершиной неориентированного графа.
 /// </summary>
 public static class MstTraversal
 {
     public static IEnumerable<MstStep> Walk(GraphDocument graph, int start)
     {
+        graph.Validate();
+        if (graph.Edges.Any(edge => edge.Directed))
+            throw new InvalidOperationException("Прим работает с неориентированным графом. Уберите направления рёбер или загрузите пример для Прима.");
         var labels = graph.Vertices.ToDictionary(vertex => vertex.Id, vertex => vertex.Label);
         if (!labels.ContainsKey(start))
             throw new ArgumentOutOfRangeException(nameof(start), "Стартовая вершина отсутствует в графе.");
@@ -61,7 +63,11 @@ public static class MstTraversal
             int outside = tree.Contains(best.From) ? best.To : best.From;
             tree.Add(outside);
             treeEdges.Add(best.Id);
-            total += best.Weight;
+            try { total += best.Weight; }
+            catch (OverflowException)
+            {
+                throw new InvalidOperationException("Суммарный вес остова слишком велик. Уменьшите значения весов.");
+            }
 
             candidates = Candidates(graph.Edges, tree);
             yield return new MstStep(

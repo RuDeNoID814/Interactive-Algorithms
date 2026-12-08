@@ -31,11 +31,11 @@
            @onkeydown="e => OnKey(e, vertex.Id, VertexSelected)">
             <title>Вершина @vertex.Label</title>
             <circle r="20" />
-            <text y="@(vertex.Label.Length > 4 ? 29 : 0)" dy=".35em">
+            <text x="@LabelX(vertex)" y="@LabelY(vertex)" dy=".35em">
                 @vertex.Label
                 @if (Note(vertex.Id) is { } note)
                 {
-                    <tspan class="graph-note-label" x="0" dy="15">@note</tspan>
+                    <tspan class="graph-note-label" x="@LabelX(vertex)" dy="15">@note</tspan>
                 }
             </text>
         </g>
@@ -97,11 +97,21 @@
             if (highlight.CandidateEdges.Contains(edge.Id)) return "is-candidate";
         }
 
-        return Step is null && SelectedEdge == edge.Id ? "is-active" : "";
+        return Step is null && Highlight is null && SelectedEdge == edge.Id ? "is-active" : "";
     }
 
     private string? Note(int id) =>
         Highlight is { } highlight && highlight.Notes.TryGetValue(id, out string? note) ? note : null;
+
+    private int LabelY(GraphVertex vertex) => vertex.Label.Length <= 4 ? 0
+        : vertex.Y > GraphDocument.Height - 70 ? -43 : 29;
+
+    private int LabelX(GraphVertex vertex)
+    {
+        int length = Math.Max(vertex.Label.Length, Note(vertex.Id)?.Length ?? 0);
+        int halfWidth = length * 7 + 4;
+        return Math.Clamp(vertex.X, halfWidth, GraphDocument.Width - halfWidth) - vertex.X;
+    }
 
     private string Describe(GraphEdge edge) =>
         $"{_vertices[edge.From].Label} {(edge.Directed ? "→" : "↔")} {_vertices[edge.To].Label}, вес {edge.Weight:G29}";

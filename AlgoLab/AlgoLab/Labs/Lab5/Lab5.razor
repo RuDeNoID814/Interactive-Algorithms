@@ -135,7 +135,7 @@
     </div>
 
     <section class="graph-panel traversal-panel" id="traversal">
-        <h2>Пошаговый обход</h2>
+        <h2>Задание 1. Обходы BFS и DFS</h2>
         <p class="graph-note">BFS идёт по уровням с очередью. DFS идёт вглубь со стеком. Направление ребра учитывается, вес на порядок обхода не влияет.</p>
         <div class="lab-actions traversal-controls">
             <label class="field">Стартовая вершина
@@ -173,15 +173,17 @@
                     <span class="legend-frontier">@(_kind == TraversalKind.BreadthFirst ? "В очереди" : "В стеке")</span>
                     <span class="legend-visited">Посещённые</span>
                 </div>
+                <GraphStepLog Messages="@_steps.Select(item => item.Message).ToArray()"
+                              CurrentIndex="_stepIndex" StepSelected="Jump" />
             </div>
         }
     </section>
 
     <section class="graph-panel mst-panel" id="mst">
-        <h2>Минимальное остовное дерево — алгоритм Прима</h2>
+        <h2>Задание 3. Минимальный остов — алгоритм Прима</h2>
         <p class="graph-note">
             Дерево растёт из одной вершины: на каждом шаге берётся минимальное ребро, которое соединяет
-            уже построенную часть с новой вершиной. Рёбра рассматриваются как неориентированные.
+            уже построенную часть с новой вершиной. Нужен связный неориентированный граф.
         </p>
         <div class="lab-actions traversal-controls">
             <label class="field">Стартовая вершина
@@ -192,7 +194,8 @@
                     }
                 </select>
             </label>
-            <button type="button" class="btn btn-primary" @onclick="BuildMst" disabled="@(_vertices.Count < 2)">Построить остов</button>
+            <button type="button" class="btn btn-primary" @onclick="BuildMst" disabled="@(_vertices.Count == 0)">Построить остов</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="LoadMstExample">Пример для Прима</button>
             <label class="file-label">Загрузить остов
                 <InputFile OnChange="LoadMstAsync" accept=".json,application/json" />
             </label>
@@ -216,6 +219,8 @@
                     <span class="step-number">Шаг @(_mstIndex + 1) из @_mstSteps.Count</span>
                 </div>
                 <p class="step-message" aria-live="polite">@mst.Message</p>
+                <GraphCanvas Vertices="_vertices" Edges="_edges" Highlight="Highlight"
+                             VertexSelected="SelectVertex" EdgeSelected="SelectEdge" />
                 <dl class="traverse-data">
                     <div><dt>Вершин в остове</dt><dd>@mst.TreeVertices.Length из @_vertices.Count</dd></div>
                     <div><dt>Рёбер в остове</dt><dd>@mst.TreeEdges.Length</dd></div>
@@ -223,7 +228,7 @@
                     <div><dt>Кандидаты</dt><dd>@FormatEdges(mst.CandidateEdges)</dd></div>
                 </dl>
                 <div class="lab-actions">
-                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="SaveMstAsync" disabled="@(mst.TreeEdges.Length == 0)">
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="SaveMstAsync" disabled="@(!CanSaveMst)">
                         Сохранить остов в JSON
                     </button>
                 </div>
@@ -232,12 +237,14 @@
                     <span class="legend-tree">В остове</span>
                     <span class="legend-frontier">Кандидат</span>
                 </div>
+                <GraphStepLog Messages="@_mstSteps.Select(item => item.Message).ToArray()"
+                              CurrentIndex="_mstIndex" StepSelected="MstJump" />
             </div>
         }
     </section>
 
     <section class="graph-panel path-panel" id="shortest-path">
-        <h2>Кратчайший путь — алгоритм Дейкстры</h2>
+        <h2>Задание 4. Кратчайший путь — алгоритм Дейкстры</h2>
         <p class="graph-note">
             Метки: 0 у стартовой вершины, ∞ у остальных. На каждом шаге берётся необработанная вершина
             с минимальной меткой, её соседи релаксируются. Работает только с неотрицательными весами.
@@ -259,7 +266,7 @@
                     }
                 </select>
             </label>
-            <button type="button" class="btn btn-primary" @onclick="BuildPath" disabled="@(_vertices.Count < 2)">Найти путь</button>
+            <button type="button" class="btn btn-primary" @onclick="BuildPath" disabled="@(_vertices.Count == 0)">Найти путь</button>
         </div>
         @if (_pathNotice is not null)
         {
@@ -274,9 +281,14 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="TogglePathPlayback" disabled="@path.Finished">
                         @(_pathPlayback is null ? "Автопоказ" : "Пауза")
                     </button>
+                    <label class="delay-field">Задержка @(_delay) мс
+                        <input type="range" min="200" max="1500" step="100" @bind="_delay" @bind:event="oninput" />
+                    </label>
                     <span class="step-number">Шаг @(_pathIndex + 1) из @_pathSteps.Count</span>
                 </div>
                 <p class="step-message" aria-live="polite">@path.Message</p>
+                <GraphCanvas Vertices="_vertices" Edges="_edges" Highlight="Highlight"
+                             VertexSelected="SelectVertex" EdgeSelected="SelectEdge" />
                 <div class="distance-scroll">
                     <table class="matrix distance-table" aria-label="Метки вершин">
                         <thead>
@@ -293,7 +305,7 @@
                                 <tr class="@(settled ? "is-settled" : row.Distance is null ? "is-unreached" : "")">
                                     <th scope="row">@Label(row.Vertex)</th>
                                     <td>@(row.Distance is decimal distance ? FormatWeight(distance) : "∞")</td>
-                                    <td>@(settled ? "обработана" : row.Distance is null ? "не достигнута" : "в очереди")</td>
+                                    <td>@(settled ? "обработана" : row.Distance is null ? "не достигнута" : "ожидает обработки")</td>
                                 </tr>
                             }
                         </tbody>
@@ -309,6 +321,8 @@
                     <span class="legend-visited">Обработана</span>
                     <span class="legend-path">Кратчайший путь</span>
                 </div>
+                <GraphStepLog Messages="@_pathSteps.Select(item => item.Message).ToArray()"
+                              CurrentIndex="_pathIndex" StepSelected="PathJump" />
             </div>
         }
     </section>

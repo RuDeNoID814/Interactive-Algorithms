@@ -57,6 +57,16 @@ public partial class Lab5
 
     private void LoadExample() => LoadGraph(GraphDocument.Example());
 
+    private void LoadMstExample()
+    {
+        var example = GraphDocument.Example();
+        LoadGraph(new GraphDocument
+        {
+            Vertices = example.Vertices,
+            Edges = example.Edges.Select(edge => edge with { Directed = false }).ToArray()
+        });
+    }
+
     private void LoadGraph(GraphDocument graph)
     {
         _vertices.Clear();
@@ -234,6 +244,13 @@ public partial class Lab5
 
     private void GraphChanged()
     {
+        bool Exists(int id) => _vertices.Any(vertex => vertex.Id == id);
+        int first = _vertices.FirstOrDefault()?.Id ?? 0;
+        if (!Exists(_startId)) _startId = first;
+        if (!Exists(_mstStartId)) _mstStartId = first;
+        if (!Exists(_pathStartId)) _pathStartId = first;
+        if (!Exists(_pathTargetId))
+            _pathTargetId = _vertices.FirstOrDefault(vertex => vertex.Id != _pathStartId)?.Id ?? first;
         _notice = null;
         _error = false;
         _mode = "traversal";
@@ -287,6 +304,12 @@ public partial class Lab5
         if (_stepIndex + 1 < _steps.Count) _stepIndex++;
     }
 
+    private void Jump(int index)
+    {
+        StopPlayback();
+        if (index >= 0 && index < _steps.Count) _stepIndex = index;
+    }
+
     private async Task TogglePlayback()
     {
         if (_playback is not null)
@@ -335,6 +358,10 @@ public partial class Lab5
     private TraversalStep? CanvasStep => _mode == "traversal" ? CurrentStep : null;
 
     private MstStep? CurrentMstStep => _mstSteps.Count == 0 ? null : _mstSteps[_mstIndex];
+
+    private bool CanSaveMst => CurrentMstStep is { Finished: true } step
+        && _vertices.Count > 0 && step.TreeVertices.Length == _vertices.Count
+        && step.TreeEdges.Length == _vertices.Count - 1;
 
     private DijkstraStep? CurrentPathStep => _pathSteps.Count == 0 ? null : _pathSteps[_pathIndex];
 
@@ -391,6 +418,11 @@ public partial class Lab5
         {
             ShowMstError(error.Message);
         }
+        catch (InvalidOperationException error)
+        {
+            ResetMst();
+            ShowMstError(error.Message);
+        }
     }
 
     private void MstPrevious()
@@ -403,6 +435,12 @@ public partial class Lab5
     {
         StopMstPlayback();
         if (_mstIndex + 1 < _mstSteps.Count) _mstIndex++;
+    }
+
+    private void MstJump(int index)
+    {
+        StopMstPlayback();
+        if (index >= 0 && index < _mstSteps.Count) _mstIndex = index;
     }
 
     private async Task ToggleMstPlayback()
@@ -446,6 +484,8 @@ public partial class Lab5
         StopMstPlayback();
         _mstSteps.Clear();
         _mstIndex = 0;
+        _mstNotice = null;
+        _mstError = false;
         if (_mode == "mst") _mode = "traversal";
     }
 
@@ -457,9 +497,9 @@ public partial class Lab5
 
     private async Task SaveMstAsync()
     {
-        if (CurrentMstStep is not { } step || step.TreeEdges.Length == 0)
+        if (!CanSaveMst || CurrentMstStep is not { } step)
         {
-            ShowMstError("Сначала постройте остовное дерево.");
+            ShowMstError("Сначала завершите построение остова, соединяющего все вершины графа.");
             return;
         }
 
@@ -472,6 +512,7 @@ public partial class Lab5
                 TotalWeight = step.TotalWeight,
                 StartVertex = _mstStartId
             };
+            document.Validate();
             await JS.InvokeVoidAsync("algoLabSortDemo.downloadTextFile", "mst.json", document.ToJson());
             _mstError = false;
             _mstNotice = "Остов сохранён в файл mst.json.";
@@ -479,6 +520,10 @@ public partial class Lab5
         catch (JSException)
         {
             ShowMstError("Браузер не смог скачать файл.");
+        }
+        catch (InvalidDataException error)
+        {
+            ShowMstError(error.Message);
         }
     }
 
@@ -520,19 +565,14 @@ public partial class Lab5
     private void BuildPath()
     {
         ResetPath();
-        if (_vertices.Count < 2)
+        if (_vertices.Count == 0)
         {
-            ShowPathError("Для поиска пути нужно хотя бы две вершины.");
+            ShowPathError("Сначала добавьте вершины в граф.");
             return;
         }
 
         if (_pathStartId == 0) _pathStartId = _vertices[0].Id;
-        if (_pathTargetId == 0) _pathTargetId = _vertices[1].Id;
-        if (_pathStartId == _pathTargetId)
-        {
-            ShowPathError("Старт и финиш совпадают — выберите разные вершины.");
-            return;
-        }
+        if (_pathTargetId == 0) _pathTargetId = _vertices.FirstOrDefault(vertex => vertex.Id != _pathStartId)?.Id ?? _pathStartId;
 
         if (_edges.Any(edge => edge.Weight < 0))
         {
@@ -551,6 +591,7 @@ public partial class Lab5
         }
         catch (InvalidOperationException error)
         {
+            ResetPath();
             ShowPathError(error.Message);
         }
         catch (ArgumentOutOfRangeException error)
@@ -569,6 +610,12 @@ public partial class Lab5
     {
         StopPathPlayback();
         if (_pathIndex + 1 < _pathSteps.Count) _pathIndex++;
+    }
+
+    private void PathJump(int index)
+    {
+        StopPathPlayback();
+        if (index >= 0 && index < _pathSteps.Count) _pathIndex = index;
     }
 
     private async Task TogglePathPlayback()
@@ -611,6 +658,8 @@ public partial class Lab5
         StopPathPlayback();
         _pathSteps.Clear();
         _pathIndex = 0;
+        _pathNotice = null;
+        _pathError = false;
         if (_mode == "path") _mode = "traversal";
     }
 

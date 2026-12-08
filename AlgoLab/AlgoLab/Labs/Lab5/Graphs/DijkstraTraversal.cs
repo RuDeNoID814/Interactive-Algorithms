@@ -56,7 +56,7 @@ public static class DijkstraTraversal
             {
                 if (settled[i] || distance[i] is not decimal value)
                     continue;
-                if (value < best)
+                if (current < 0 || value < best)
                 {
                     best = value;
                     current = i;
@@ -91,6 +91,14 @@ public static class DijkstraTraversal
                 if (settled[targetIndex])
                     continue;
 
+                // Переполнение не должно мешать найти другой, более короткий путь.
+                if (best > decimal.MaxValue - edge.Weight)
+                {
+                    yield return Step(
+                        $"Переход {labels[ids[current]]} → {labels[neighbor]} даёт слишком большую длину. Проверяем другие пути.",
+                        ids[current], neighbor, edge.Id);
+                    continue;
+                }
                 decimal candidate = best + edge.Weight;
                 if (distance[targetIndex] is decimal known && candidate >= known)
                 {
@@ -113,6 +121,8 @@ public static class DijkstraTraversal
 
         if (distance[index[target]] is not decimal total)
         {
+            if (GraphTraversal.Walk(graph, start, TraversalKind.BreadthFirst).Last().Order.Contains(target))
+                throw new InvalidOperationException("Путь существует, но его длина не помещается в числовой диапазон. Уменьшите веса рёбер.");
             yield return Step(
                 $"Вершина {labels[target]} недостижима из {labels[start]} — пути нет.",
                 null, null, null, [], Finished: true);

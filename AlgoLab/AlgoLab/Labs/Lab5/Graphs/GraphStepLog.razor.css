@@ -1,0 +1,8 @@
+.step-log { margin-top: 1rem; }
+.step-log h3 { font-size: .95rem; margin-bottom: .3rem; }
+.step-log p { color: var(--ink-soft); font-size: .8rem; }
+.step-log ol { max-height: 16rem; overflow: auto; padding-left: 2rem; border: 1px solid var(--border); border-radius: 6px; }
+.step-log li { padding: .2rem .4rem; border-bottom: 1px solid var(--border); }
+.step-log li.current { background: var(--accent-soft); }
+.step-log button { border: 0; background: none; padding: .3rem; width: 100%; text-align: left; color: inherit; font: inherit; font-size: .85rem; overflow-wrap: anywhere; }
+.step-log button:focus-visible { outline: 2px solid var(--accent); }
