@@ -1,0 +1,243 @@
+@page "/lab5/max-flow"
+@using System.Globalization
+@using System.Text.Json
+@using AlgoLab.Labs.Lab5.Graphs
+@implements IDisposable
+
+<PageTitle>Максимальный поток · ЛР5</PageTitle>
+
+<section class="flow-page">
+    <header class="flow-heading">
+        <div>
+            <a class="back-link" href="lab5">← Лабораторная №5</a>
+            <h1>Максимальный поток</h1>
+        </div>
+        <div class="d-flex flex-wrap align-items-end gap-2">
+            <button class="btn btn-outline-secondary" @onclick="NewGraph">Новый граф</button>
+            <button class="btn btn-outline-secondary" @onclick="LoadExample">Пример</button>
+            <label class="flow-file">Загрузить JSON <InputFile OnChange="LoadFile" accept=".json,application/json" /></label>
+            <a class="btn btn-outline-primary" href="@Download" download="flow-network.json">Скачать JSON</a>
+        </div>
+    </header>
+    @if (Error.Length > 0)
+    {
+        <div class="alert alert-danger" role="alert">@Error</div>
+    }
+
+    <section class="flow-panel flow-canvas-panel">
+    <h2>Транспортная сеть</h2>
+    <div class="flow-toolbar">
+        <label>Исток
+            <select class="form-select" @bind="Network.Source" @bind:after="Reset">
+                @foreach (var v in Network.Vertices) { <option value="@v.Id">@v.Name</option> }
+            </select>
+        </label>
+        <label>Сток
+            <select class="form-select" @bind="Network.Sink" @bind:after="Reset">
+                @foreach (var v in Network.Vertices) { <option value="@v.Id">@v.Name</option> }
+            </select>
+        </label>
+        <div class="flow-total @(Current?.Finished == true ? "flow-total-finished" : "")">
+            @(Current?.Finished == true ? "Максимальный поток" : "Текущий поток")
+            <strong>@(Current?.Total ?? 0)</strong>
+        </div>
+    </div>
+
+    <div class="flow-board">
+        <svg viewBox="0 0 640 400" aria-label="Схема транспортной сети">
+            <defs>
+                @foreach (var (id, color) in ArrowColors)
+                {
+                    <marker id="@id" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" orient="auto">
+                        <path d="M 0 0 L 9 5 L 0 10 z" fill="@color" />
+                    </marker>
+                }
+            </defs>
+            @{ var lines = Network.Edges.Select(EdgePoints).ToArray(); }
+            @for (var index = 0; index < Network.Edges.Count; index++)
+            {
+                var i = index;
+                var path = Current?.Path.FirstOrDefault(arc => arc.EdgeIndex == i);
+                var points = lines[i];
+                var css = Current?.Bottleneck == i || Current?.BlockedEdge == i ? "limit" : path is not null ? "active-edge" : "";
+                var marker = path?.Reverse == true ? "flow-arrow" : ArrowId(css);
+                <g class="flow-edge @css @EdgeFocus(i)" @onclick="() => PickEdge(i)">
+                    <line class="edge-hit" x1="@N(points.X1)" y1="@N(points.Y1)" x2="@N(points.X2)" y2="@N(points.Y2)" />
+                    <line class="edge-shaft @(path?.Reverse == true ? "edge-base" : "")" x1="@N(points.X1)" y1="@N(points.Y1)" x2="@N(points.X2)" y2="@N(points.Y2)" marker-end="@($"url(#{marker})")" />
+                    @if (path?.Reverse == true)
+                    {
+                        <line class="edge-shaft reverse-edge" x1="@N(points.X2)" y1="@N(points.Y2)" x2="@N(points.X1)" y2="@N(points.Y1)" marker-end="@($"url(#{ArrowId(css)})")" />
+                    }
+                </g>
+            }
+            @foreach (var label in PlaceLabels(lines))
+            {
+                var edge = Network.Edges[label.EdgeIndex];
+                <g class="flow-edge-label @EdgeFocus(label.EdgeIndex)" @onclick="() => PickEdge(label.EdgeIndex)">
+                    <title>@Network.NameOf(edge.From) → @Network.NameOf(edge.To): @label.Text</title>
+                    <line x1="@N(label.AnchorX)" y1="@N(label.AnchorY)" x2="@N(label.X)" y2="@N(label.Y)" />
+                    <rect x="@N(label.X - label.Width / 2)" y="@N(label.Y - 7)" width="@N(label.Width)" height="14" rx="4" />
+                    <text x="@N(label.X)" y="@N(label.Y)">@label.Text</text>
+                </g>
+            }
+            @foreach (var vertex in Network.Vertices)
+            {
+                var (x, y) = DisplayPosition(vertex);
+                <g class="flow-vertex @(vertex.Id == Network.Source ? "source" : vertex.Id == Network.Sink ? "sink" : "") @(vertex.Id == VertexId ? "selected" : "")"
+                   @onclick="() => PickVertex(vertex)">
+                    @if (Current?.ActiveVertex == vertex.Id)
+                    {
+                        <circle class="flow-search-ring" cx="@x" cy="@y" r="31" />
+                    }
+                    <circle cx="@x" cy="@y" r="25" />
+                    <text x="@x" y="@y">@vertex.Name</text>
+                </g>
+            }
+            @if (ShowVertexPreview)
+            {
+                <g class="flow-vertex vertex-preview">
+                    <circle cx="@PreviewX" cy="@PreviewY" r="25" />
+                    <text x="@PreviewX" y="@PreviewY">@VertexName.Trim()</text>
+                </g>
+            }
+        </svg>
+        @if (Network.Vertices.Count == 0 && !ShowVertexPreview)
+        {
+            <p class="flow-empty">Введи название вершины в редакторе, чтобы увидеть её на схеме.</p>
+        }
+    </div>
+    <p class="small text-muted mt-2">На ребре указаны поток и пропускная способность. Синим выделен текущий шаг поиска или найденный путь. Красным отмечено заполненное ребро или самое узкое ребро пути. Пунктирная стрелка показывает, где можно снять часть прежнего потока.</p>
+    @if (Selection.Length != 0)
+    {
+        <p class="flow-selection">@Selection</p>
+        @if (EdgeIndex >= 0)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearEdgeFocus">Показать все рёбра</button>
+        }
+    }
+    </section>
+
+    <section class="flow-panel flow-playback">
+    <h2>Пошаговая демонстрация</h2>
+    <div class="flow-step @(Current?.Finished == true ? "flow-step-finished" : "")" role="status">
+        @if (Current is { } currentStep)
+        {
+            <span class="flow-step-number">Шаг @(Index + 1) из @Steps.Count</span>
+            @if (currentStep.Finished)
+            {
+                <strong>Поиск завершён</strong>
+                <p>Путей, по которым можно увеличить поток, больше нет.</p>
+            }
+            else if (currentStep.SearchTitle.Length > 0)
+            {
+                <strong>@currentStep.SearchTitle</strong>
+                <p>@currentStep.Description</p>
+            }
+            else if (currentStep.PathLabel.Length == 0)
+            {
+                <strong>Начинаем с нулевого потока</strong>
+                <p>На следующем шаге ищем путь от истока до стока.</p>
+            }
+            else if (currentStep.FlowApplied)
+            {
+                <strong>Обновили поток на пути @currentStep.PathLabel</strong>
+                <p>Общий поток вырос: @(currentStep.Total - currentStep.AddedFlow) → @currentStep.Total.</p>
+            }
+            else if (currentStep.AddedFlow == 0)
+            {
+                <strong>Нашли путь @currentStep.PathLabel</strong>
+                <p>Теперь проверим, сколько потока можно провести по всему пути.</p>
+            }
+            else
+            {
+                <strong>Находим самое узкое ребро</strong>
+                <p>@currentStep.Description Можно добавить <b>@currentStep.AddedFlow</b>.</p>
+            }
+        }
+        else
+        {
+            <strong>От истока к стоку</strong>
+            <p>Нажми «Запуск» для анимации или «Вперёд», чтобы пройти алгоритм по шагам.</p>
+        }
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <button class="btn btn-outline-secondary" @onclick="() => Jump(Index - 1)" disabled="@(Index <= 0)">← Назад</button>
+        <button class="btn btn-outline-primary" @onclick="Next" disabled="@(Current?.Finished == true)">Вперёд →</button>
+        <button class="btn btn-primary" @onclick="PlayAsync" disabled="@Playing">Запуск</button>
+        <button class="btn btn-outline-secondary" @onclick="Pause" disabled="@(!Playing)">Пауза</button>
+        <button class="btn btn-outline-secondary" @onclick="Reset">Сначала</button>
+        <label class="ms-2">Задержка @Delay мс
+            <input type="range" min="150" max="2000" step="50" @bind="Delay" @bind:event="oninput" />
+        </label>
+    </div>
+    @if (Current is not null)
+    {
+        <details>
+            <summary>Подробный лог шагов</summary>
+            <ol class="flow-log">
+                @for (var logIndex = 0; logIndex <= Furthest; logIndex++)
+                {
+                    var i = logIndex;
+                    <li><button class="btn btn-link text-start @(Index == i ? "fw-bold" : "")" @onclick="() => Jump(i)">@Steps[i].Description</button></li>
+                }
+            </ol>
+        </details>
+    }
+    </section>
+
+    <section class="flow-panel flow-edit">
+        <h2>Редактор сети</h2>
+        <p class="flow-note">Нажми на вершину или ребро на схеме, чтобы выбрать его для правки. При загрузке графа ненаправленное ребро становится двумя встречными.</p>
+        <div>
+            <h3>Вершины</h3>
+            <label>Вершина
+                <select class="form-select" value="@VertexId" @onchange="SelectVertex">
+                    <option value="0">Новая вершина</option>
+                    @foreach (var v in Network.Vertices) { <option value="@v.Id">@v.Name</option> }
+                </select>
+            </label>
+            <label>Название <input class="form-control" maxlength="12" @bind="VertexName" @bind:event="oninput" @bind:after="ClearEdgeFocus" /></label>
+            <div class="flow-toolbar">
+                <label>X <input class="form-control" type="number" step="5" min="@GraphDocument.Padding" max="@(GraphDocument.Width - GraphDocument.Padding)" @bind="VertexX" @bind:event="oninput" /></label>
+                <label>Y <input class="form-control" type="number" step="5" min="@GraphDocument.Padding" max="@(GraphDocument.Height - GraphDocument.Padding)" @bind="VertexY" @bind:event="oninput" /></label>
+            </div>
+            <p class="flow-note mb-2">Стрелки в полях X и Y сразу двигают вершину на схеме. Нажми «Добавить» или «Изменить», чтобы сохранить позицию.</p>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-primary" @onclick="ApplyVertex">@(VertexId == 0 ? "Добавить" : "Изменить")</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="NewVertex">Новая вершина</button>
+                <button class="btn btn-outline-danger" @onclick="DeleteVertex" disabled="@(VertexId == 0)">Удалить</button>
+            </div>
+        </div>
+        <hr />
+        <div>
+            <h3>Рёбра</h3>
+            <label>Ребро
+                <select class="form-select" value="@EdgeIndex" @onchange="SelectEdge">
+                    <option value="-1">Новое ребро</option>
+                    @for (var i = 0; i < Network.Edges.Count; i++)
+                    {
+                        var e = Network.Edges[i];
+                        <option value="@i">@Network.NameOf(e.From) → @Network.NameOf(e.To)</option>
+                    }
+                </select>
+            </label>
+            <div class="flow-toolbar">
+                <label>Из вершины
+                    <select class="form-select" @bind="EdgeFrom">
+                        @foreach (var v in Network.Vertices) { <option value="@v.Id">@v.Name</option> }
+                    </select>
+                </label>
+                <label>В вершину
+                    <select class="form-select" @bind="EdgeTo">
+                        @foreach (var v in Network.Vertices) { <option value="@v.Id">@v.Name</option> }
+                    </select>
+                </label>
+            </div>
+            <label>Пропускная способность <input class="form-control" type="number" min="0" max="1000000" @bind="Capacity" /></label>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-primary" @onclick="ApplyEdge" disabled="@(Network.Vertices.Count < 2)">@(EdgeIndex < 0 ? "Добавить" : "Изменить")</button>
+                <button class="btn btn-outline-danger" @onclick="DeleteEdge" disabled="@(EdgeIndex < 0)">Удалить</button>
+            </div>
+        </div>
+    </section>
+</section>

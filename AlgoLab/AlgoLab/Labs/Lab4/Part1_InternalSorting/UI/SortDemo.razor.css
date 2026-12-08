@@ -436,3 +436,4 @@
 .sort-held-chart { margin-bottom: 2rem; }
 .sort-held-bar { position: relative; min-height: 4px; padding-bottom: 0; flex-shrink: 0; }
 .sort-held-bar > strong { position: absolute; bottom: -27px; color: #762253; }
+.sort-bar-pointed { outline: 2px solid #1d4ed8; outline-offset: 2px; }

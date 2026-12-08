@@ -1,5 +1,6 @@
 @using AlgoLab.Models
 @using System.Globalization
+@using AlgoLab.Labs.Lab2
 
 @implements IDisposable
 
@@ -69,6 +70,8 @@
     @((1 << Math.Max(0, _committedCount - 1)).ToString("N0")) из @SegmentsTotal.ToString("N0")
 </p>
 
+<RecursionTree @key="_trace" Trace="_trace" />
+
 @code {
     private int Depth { get; set; } = 10;
     private int Speed { get; set; } = 5;
@@ -87,6 +90,7 @@
     private double _pivotSvgX, _pivotSvgY;
 
     private CancellationTokenSource? _cts;
+    private RecursionTrace _trace = new();
 
     private int SegmentsTotal => 1 << Depth;
     private int FrameDelayMs => Math.Max(2, 120 / Speed);
@@ -191,7 +195,8 @@
         // декомпозиция — строим level-1, затем достраиваем его копией,
         // повёрнутой на 90° вокруг последней точки.
         var levelPoints = new List<List<Pt>>(depth + 1);
-        BuildLevelsRecursive(depth, levelPoints, token);
+        _trace = new RecursionTrace();
+        BuildLevelsRecursive(depth, levelPoints, _trace, null, token);
 
         double minX = 0, maxX = 1, minY = 0, maxY = 0;
         void Include(double x, double y)
@@ -253,17 +258,19 @@
         }
     }
 
-    private static void BuildLevelsRecursive(int level, List<List<Pt>> levels, CancellationToken token)
+    private static void BuildLevelsRecursive(int level, List<List<Pt>> levels, RecursionTrace trace, int? parent, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        int call = trace.Enter($"Дракон({level})", parent);
 
         if (level == 0)
         {
             levels.Add(new List<Pt> { new(0, 0), new(1, 0) });
+            trace.Record(call, "База рекурсии: возвращаем один отрезок.");
             return;
         }
 
-        BuildLevelsRecursive(level - 1, levels, token);
+        BuildLevelsRecursive(level - 1, levels, trace, call, token);
 
         var prev = levels[^1];
         var pivot = prev[^1];
@@ -274,6 +281,7 @@
         next.AddRange(prev);
         next.AddRange(rot.Skip(1));
         levels.Add(next);
+        trace.Record(call, $"Уровень {level}: добавляем повёрнутую копию, получается {next.Count - 1} отрезков.");
     }
 
     private static List<Pt> RotateAll(List<Pt> pts, Pt pivot, double angle)

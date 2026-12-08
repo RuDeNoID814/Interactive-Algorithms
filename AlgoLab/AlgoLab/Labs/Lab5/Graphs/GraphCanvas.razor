@@ -1,0 +1,147 @@
+@using System.Globalization
+
+<svg class="graph-canvas" viewBox="0 0 @GraphDocument.Width @GraphDocument.Height"
+     role="group" aria-label="Граф">
+    <defs>
+        <marker id="@_arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+            <path d="M 0 0 L 8 4 L 0 8 z" fill="#64748b" />
+        </marker>
+        <marker id="@_activeArrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+            <path d="M 0 0 L 8 4 L 0 8 z" fill="#1d4ed8" />
+        </marker>
+    </defs>
+    @foreach (var edge in Edges)
+    {
+        var line = EdgeLine(edge);
+        string state = EdgeState(edge);
+        bool active = state == "is-active";
+        <g @key="(false, edge.Id)" class="graph-edge @state"
+           role="button" tabindex="0" aria-label="@Describe(edge)" @onclick="() => EdgeSelected.InvokeAsync(edge.Id)"
+           @onkeydown="e => OnKey(e, edge.Id, EdgeSelected)">
+            <title>@Describe(edge)</title>
+            <path class="edge-target" d="@line.Path" />
+            <path class="edge-path" d="@line.Path" marker-end="@(edge.Directed ? $"url(#{(active ? _activeArrow : _arrow)})" : null)" />
+            <text class="edge-weight" x="@line.LabelX" y="@line.LabelY">@edge.Weight.ToString("G29")</text>
+        </g>
+    }
+    @foreach (var vertex in Vertices)
+    {
+        <g @key="(true, vertex.Id)" class="graph-vertex @VertexState(vertex.Id)" transform="translate(@vertex.X @vertex.Y)"
+           role="button" tabindex="0" aria-label="@($"Вершина {vertex.Label}")" @onclick="() => VertexSelected.InvokeAsync(vertex.Id)"
+           @onkeydown="e => OnKey(e, vertex.Id, VertexSelected)">
+            <title>Вершина @vertex.Label</title>
+            <circle r="20" />
+            <text x="@LabelX(vertex)" y="@LabelY(vertex)" dy=".35em">
+                @vertex.Label
+                @if (Note(vertex.Id) is { } note)
+                {
+                    <tspan class="graph-note-label" x="@LabelX(vertex)" dy="15">@note</tspan>
+                }
+            </text>
+        </g>
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<GraphVertex> Vertices { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<GraphEdge> Edges { get; set; } = [];
+    [Parameter] public int SelectedVertex { get; set; }
+    [Parameter] public int SelectedEdge { get; set; }
+    [Parameter] public TraversalStep? Step { get; set; }
+    [Parameter] public GraphHighlight? Highlight { get; set; }
+    [Parameter] public EventCallback<int> VertexSelected { get; set; }
+    [Parameter] public EventCallback<int> EdgeSelected { get; set; }
+
+    private readonly string _arrow = $"graph-arrow-{Guid.NewGuid():N}";
+    private readonly string _activeArrow = $"graph-arrow-{Guid.NewGuid():N}";
+    private Dictionary<int, GraphVertex> _vertices = [];
+    private HashSet<(int From, int To)> _directed = [];
+
+    protected override void OnParametersSet()
+    {
+        _vertices = Vertices.ToDictionary(vertex => vertex.Id);
+        _directed = Edges.Where(edge => edge.Directed).Select(edge => (edge.From, edge.To)).ToHashSet();
+    }
+
+    private string VertexState(int id)
+    {
+        if (Step is not null)
+        {
+            if (Step.Vertex == id) return "is-active";
+            if (Step.Frontier.Contains(id)) return "is-frontier";
+            return Step.Order.Contains(id) ? "is-visited" : "";
+        }
+
+        if (Highlight is { } highlight)
+        {
+            if (highlight.Active.Contains(id)) return "is-active";
+            if (highlight.TreeVertices.Contains(id)) return "is-tree";
+            if (highlight.Settled.Contains(id)) return "is-visited";
+            if (highlight.Frontier.Contains(id)) return "is-frontier";
+        }
+
+        return id == SelectedVertex ? "is-active" : "";
+    }
+
+    /// <summary>Состояние ребра: шаг обхода, шаг остовного дерева или шаг поиска пути.</summary>
+    private string EdgeState(GraphEdge edge)
+    {
+        if (Step is not null && Step.Edge == edge.Id)
+            return "is-active";
+
+        if (Highlight is { } highlight)
+        {
+            if (highlight.ActiveEdge == edge.Id) return "is-active";
+            if (highlight.PathEdges.Contains(edge.Id)) return "is-path";
+            if (highlight.TreeEdges.Contains(edge.Id)) return "is-tree";
+            if (highlight.CandidateEdges.Contains(edge.Id)) return "is-candidate";
+        }
+
+        return Step is null && Highlight is null && SelectedEdge == edge.Id ? "is-active" : "";
+    }
+
+    private string? Note(int id) =>
+        Highlight is { } highlight && highlight.Notes.TryGetValue(id, out string? note) ? note : null;
+
+    private int LabelY(GraphVertex vertex) => vertex.Label.Length <= 4 ? 0
+        : vertex.Y > GraphDocument.Height - 70 ? -43 : 29;
+
+    private int LabelX(GraphVertex vertex)
+    {
+        int length = Math.Max(vertex.Label.Length, Note(vertex.Id)?.Length ?? 0);
+        int halfWidth = length * 7 + 4;
+        return Math.Clamp(vertex.X, halfWidth, GraphDocument.Width - halfWidth) - vertex.X;
+    }
+
+    private string Describe(GraphEdge edge) =>
+        $"{_vertices[edge.From].Label} {(edge.Directed ? "→" : "↔")} {_vertices[edge.To].Label}, вес {edge.Weight:G29}";
+
+    private static Task OnKey(KeyboardEventArgs args, int id, EventCallback<int> selected) =>
+        args.Key is "Enter" or " " ? selected.InvokeAsync(id) : Task.CompletedTask;
+
+    private (string Path, int LabelX, int LabelY) EdgeLine(GraphEdge edge)
+    {
+        var a = _vertices[edge.From];
+        var b = _vertices[edge.To];
+        if (a.X == b.X && a.Y == b.Y)
+        {
+            int side = a.Y < 68 ? 1 : -1;
+            return ($"M {a.X - 12} {a.Y + side * 16} C {a.X - 48} {a.Y + side * 60}, {a.X + 48} {a.Y + side * 60}, {a.X + 12} {a.Y + side * 16}",
+                a.X, a.Y + side * 52);
+        }
+
+        double dx = b.X - a.X;
+        double dy = b.Y - a.Y;
+        double length = Math.Sqrt(dx * dx + dy * dy);
+        double x = dx / length;
+        double y = dy / length;
+        double inset = Math.Min(21, length / 3);
+        double bend = edge.Directed && _directed.Contains((edge.To, edge.From)) ? 32 : 0;
+        double middleX = (a.X + b.X) / 2.0;
+        double middleY = (a.Y + b.Y) / 2.0;
+        string path = string.Create(CultureInfo.InvariantCulture,
+            $"M {a.X + x * inset:F2} {a.Y + y * inset:F2} Q {middleX - y * bend:F2} {middleY + x * bend:F2} {b.X - x * inset:F2} {b.Y - y * inset:F2}");
+        double labelOffset = bend == 0 ? (dx >= 0 ? -12 : 12) : bend / 2 + 12;
+        return (path, (int)Math.Round(middleX - y * labelOffset), (int)Math.Round(middleY + x * labelOffset));
+    }
+}

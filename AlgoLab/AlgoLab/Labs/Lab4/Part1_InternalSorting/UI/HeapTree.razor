@@ -1,0 +1,56 @@
+@using System.Numerics
+@using AlgoLab.Labs.Lab4.Part1_InternalSorting
+
+<section class="heap-view">
+    <h5>Дерево кучи</h5>
+    <p class="text-muted small">Для ячейки [i] дети находятся в [2i + 1] и [2i + 2], пока эти индексы входят в кучу.</p>
+    @if (Size > 0)
+    {
+        <div class="heap-scroll" tabindex="0" aria-label="Двоичное дерево из массива">
+            <svg width="@Width" height="@(Depth(Size - 1) * 62 + 80)" role="img"
+                 aria-label="@($"Активная часть кучи, {Size} элементов")">
+                @for (int i = 1; i < Size; i++)
+                {
+                    int parent = (i - 1) / 2;
+                    <line x1="@X(parent)" y1="@Y(parent)" x2="@X(i)" y2="@Y(i)" />
+                }
+                @for (int i = 0; i < Size; i++)
+                {
+                    int index = i;
+                    string pointers = string.Join(", ", Step.Pointers.Where(p => p.Index == index).Select(p => p.Name));
+                    <g class="@NodeClass(index)" transform="translate(@X(index) @Y(index))">
+                        <circle r="20" />
+                        <text dy=".35em">@Step.Values[index]</text>
+                        <text class="heap-index" y="34">[@index]</text>
+                        <text class="heap-pointer" y="-25">@pointers</text>
+                    </g>
+                }
+            </svg>
+        </div>
+    }
+    @if (Size < Step.Values.Length)
+    {
+        <p class="heap-tail">На своих местах: <strong>@string.Join(" · ", Step.Values.Skip(Size))</strong></p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public SortStep Step { get; set; } = new();
+
+    private int Size => Step.Kind == SortStepKind.Done ? 0
+        : Step.RangeRight >= 0 ? Math.Min(Step.RangeRight + 1, Step.Values.Length)
+        : Step.Values.Length;
+    private int Width => Math.Max(420, (1 << Depth(Math.Max(0, Step.Values.Length - 1))) * 52);
+
+    private static int Depth(int index) => BitOperations.Log2((uint)(index + 1));
+    private static int Y(int index) => 37 + Depth(index) * 62;
+
+    private int X(int index)
+    {
+        int first = 1 << Depth(index);
+        return (2 * (index - first + 1) + 1) * Width / (2 * first);
+    }
+
+    private string NodeClass(int index) => Step.IsHighlighted(index) ? "heap-node compared"
+        : Step.Pointers.Any(pointer => pointer.Index == index) ? "heap-node pointed" : "heap-node";
+}

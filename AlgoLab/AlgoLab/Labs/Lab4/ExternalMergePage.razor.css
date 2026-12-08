@@ -10,7 +10,24 @@
 .merge-frame { overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: .4rem; padding: 1rem; background: var(--surface); }
 .merge-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .75rem; }
 .merge-source { border: 1px solid var(--border); border-radius: .35rem; padding: .75rem; min-width: 0; }
+.merge-source-current { border-color: #2563eb; background: var(--accent-soft); }
 .merge-source-selected { border-color: #198754; background: #edf9f1; }
+.merge-tracks { display: grid; gap: .45rem; }
+.merge-track {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) minmax(7rem, 11rem);
+    gap: .65rem;
+    align-items: center;
+}
+.merge-track > strong { text-align: center; }
+.merge-track-item { border: 1px solid var(--border); border-radius: .4rem; padding: .5rem .65rem; }
+.merge-track-item.merge-source-current { border-color: #2563eb; }
+.merge-track-item.merge-source-selected { border-color: #198754; }
+.merge-pointer { display: block; font-size: .82rem; font-weight: 700; }
+@media (max-width: 520px) {
+    .merge-track { grid-template-columns: 1.5rem minmax(0, 1fr); gap: .3rem; }
+    .merge-track > :last-child { grid-column: 2; }
+}
 .merge-key { margin-block: .4rem; font-weight: 600; }
 .merge-frame code { display: block; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
 .merge-picked { display: block; color: #146c43; font-size: .85rem; margin-top: .5rem; }

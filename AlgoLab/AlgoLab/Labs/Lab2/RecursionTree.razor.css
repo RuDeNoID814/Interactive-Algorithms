@@ -1,0 +1,14 @@
+.recursion-section { margin-top: 1.5rem; }
+.recursion-scroll {
+    max-height: 23rem;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: .6rem;
+    background: var(--surface);
+}
+.recursion-tree { display: block; }
+.recursion-tree path { fill: none; stroke: #94a3b8; stroke-width: 1.5; }
+.recursion-node rect { fill: #f1f5f9; stroke: #cbd5e1; }
+.recursion-node text { fill: var(--ink); font: 12px system-ui, sans-serif; }
+.recursion-node.current rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.recursion-node.current text { font-weight: 700; }

@@ -1,0 +1,106 @@
+.graph-lab {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 320px);
+    grid-template-areas: "heading heading" "notice notice" "canvas editor" "traversal editor" "mst editor" "path editor" "matrix matrix";
+    gap: 1rem;
+    max-width: 1280px;
+    margin-inline: auto;
+    padding: clamp(1rem, 3vw, 2rem);
+}
+
+.lab-heading { grid-area: heading; }
+.lab-heading .back-link { display: inline-block; margin-bottom: .35rem; }
+.graph-lab > .alert { grid-area: notice; margin: 0; }
+.graph-lab:not(:has(> .alert)) {
+    grid-template-areas: "heading heading" "canvas editor" "traversal editor" "mst editor" "path editor" "matrix matrix";
+}
+.editor-layout { display: contents; }
+.canvas-panel { grid-area: canvas; }
+.editor-panel { grid-area: editor; align-self: start; }
+.traversal-panel { grid-area: traversal; }
+.matrix-panel { grid-area: matrix; }
+.mst-panel { grid-area: mst; }
+.path-panel { grid-area: path; }
+
+.lab-heading, .panel-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .75rem;
+    flex-wrap: wrap;
+}
+
+.lab-heading h1 {
+    font-size: clamp(1.7rem, 3.2vw, 2.45rem);
+    font-weight: 800;
+    margin: 0;
+}
+
+.graph-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1rem;
+    min-width: 0;
+}
+
+.graph-panel h2 { font-size: 1.15rem; font-weight: 750; margin: 0 0 .65rem; }
+.panel-heading span, .graph-note { color: var(--ink-soft); font-size: .875rem; }
+.graph-note { margin: .55rem 0 0; }
+.lab-actions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.file-label { display: grid; gap: .15rem; font-size: .78rem; font-weight: 600; }
+.file-label ::deep input { max-width: 215px; font-size: .78rem; font-weight: 400; }
+.field { display: grid; gap: .2rem; margin: .45rem 0; color: var(--ink-soft); font-size: .82rem; }
+.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.direction-field { display: flex; align-items: center; gap: .4rem; margin: .75rem 0; font-size: .86rem; }
+.traversal-controls { margin: .75rem 0; align-items: end; }
+.traversal-controls .field { margin: 0; }
+.traversal-state { border-top: 1px solid var(--border); padding-top: .75rem; }
+.delay-field { display: grid; font-size: .75rem; gap: .15rem; }
+.step-number { color: var(--ink-soft); font-size: .82rem; }
+.step-message { margin: .75rem 0; padding: .65rem; border-radius: 8px; background: var(--accent-soft); }
+.traverse-data {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem;
+    margin: 0 0 .55rem;
+}
+.traverse-data dt { font-size: .8rem; color: var(--ink-soft); }
+.traverse-data dd { overflow-wrap: anywhere; margin: 0; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: .7rem; font-size: .77rem; }
+.graph-legend span::before {
+    content: "";
+    display: inline-block;
+    width: .65rem;
+    height: .65rem;
+    border-radius: 50%;
+    background: currentColor;
+    margin-right: .25rem;
+}
+.legend-active { color: #1d4ed8; }
+.legend-frontier { color: #a16207; }
+.legend-visited { color: #15803d; }
+
+.matrix-scroll { overflow: auto; margin-top: .75rem; }
+.matrix { border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
+.matrix th, .matrix td { padding: .4rem .65rem; min-width: 2.6rem; border: 1px solid var(--border); }
+.matrix th { background: #f1f5f9; }
+.matrix td { color: var(--ink-soft); }
+.matrix td.has-edge { background: var(--accent-soft); color: #1e3a8a; }
+
+@media (max-width: 900px) {
+    .graph-lab { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heading" "notice" "canvas" "traversal" "mst" "path" "editor" "matrix"; }
+    .graph-lab:not(:has(> .alert)) { grid-template-areas: "heading" "canvas" "traversal" "mst" "path" "editor" "matrix"; }
+}
+
+.legend-tree { color: #15803d; }
+.legend-path { color: #7c3aed; }
+
+.distance-scroll { overflow: auto; margin: .75rem 0; }
+.distance-table { width: 100%; }
+.distance-table td, .distance-table th { text-align: left; }
+.distance-table tr.is-settled th, .distance-table tr.is-settled td { color: var(--ink-soft); }
+.distance-table tr.is-settled th { text-decoration: line-through; }
+.distance-table tr.is-unreached td { color: var(--ink-soft); }
+
+.path-result { margin: .35rem 0 .55rem; }
