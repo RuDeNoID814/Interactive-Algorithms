@@ -73,18 +73,22 @@ public static class RoundRobinBench
         var quantum = Quanta[mix];
         long quanta = 0;
         double own = 0, std = 0;
+        var warmup = GenerateBursts(Math.Min(processes, 16));
+        Simulate(warmup, quantum, new LinkedReadyQueue());
+        Simulate(warmup, quantum, new StdReadyQueue());
 
         for (int r = 0; r < runs; r++)
         {
-            var sw = Stopwatch.StartNew();
-            quanta = Simulate(bursts, quantum, new LinkedReadyQueue()).Quanta;
-            sw.Stop();
-            own += sw.Elapsed.TotalMilliseconds;
-
-            sw.Restart();
-            Simulate(bursts, quantum, new StdReadyQueue());
-            sw.Stop();
-            std += sw.Elapsed.TotalMilliseconds;
+            for (int sample = 0; sample < 2; sample++)
+            {
+                bool useOwn = (r + sample) % 2 == 0;
+                IReadyQueue queue = useOwn ? new LinkedReadyQueue() : new StdReadyQueue();
+                var sw = Stopwatch.StartNew();
+                quanta = Simulate(bursts, quantum, queue).Quanta;
+                sw.Stop();
+                if (useOwn) own += sw.Elapsed.TotalMilliseconds;
+                else std += sw.Elapsed.TotalMilliseconds;
+            }
         }
         return new RoundRobinBenchRow(MixNames[mix], processes, quanta, own / runs, std / runs);
     }

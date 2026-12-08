@@ -22,7 +22,7 @@
 else
 {
     <div class="algo-page-header">
-        <a href="/" class="back-link">← Все алгоритмы</a>
+        <a href="@(algo.Laboratory == 1 ? "./" : $"lab{algo.Laboratory}")" class="back-link">← Все алгоритмы</a>
         <span class="algo-page-complexity">@algo.Complexity</span>
         <h2>@algo.Name</h2>
         <p class="algo-page-desc">@algo.Description</p>

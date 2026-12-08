@@ -177,6 +177,9 @@ public static class QueueCommands
         void Sink(string s) => outLen += s.Length;
 
         double read = 0, own = 0, std = 0;
+        var warmup = Parse(GenerateInput(mix, Math.Min(ops, 16)));
+        Execute(warmup, new MyQueueAdapter(), Sink);
+        Execute(warmup, new StdQueueAdapter(), Sink);
         for (int r = 0; r < runs; r++)
         {
             var sw = Stopwatch.StartNew();
@@ -184,15 +187,16 @@ public static class QueueCommands
             sw.Stop();
             read += sw.Elapsed.TotalMilliseconds;
 
-            sw.Restart();
-            Execute(cmds, new MyQueueAdapter(), Sink);
-            sw.Stop();
-            own += sw.Elapsed.TotalMilliseconds;
-
-            sw.Restart();
-            Execute(cmds, new StdQueueAdapter(), Sink);
-            sw.Stop();
-            std += sw.Elapsed.TotalMilliseconds;
+            for (int sample = 0; sample < 2; sample++)
+            {
+                bool useOwn = (r + sample) % 2 == 0;
+                IQueueAdapter queue = useOwn ? new MyQueueAdapter() : new StdQueueAdapter();
+                sw.Restart();
+                Execute(cmds, queue, Sink);
+                sw.Stop();
+                if (useOwn) own += sw.Elapsed.TotalMilliseconds;
+                else std += sw.Elapsed.TotalMilliseconds;
+            }
         }
         return new QueueBenchRow(MixNames[mix], ops, read / runs, own / runs, std / runs);
     }

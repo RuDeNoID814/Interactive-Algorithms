@@ -6,7 +6,13 @@ using AlgoLab.Labs.Lab4.Part2_ExternalSorting;
 namespace AlgoLab.Api.Services;
 
 public sealed record ExternalSortSummary(string Id, long RowCount, int PassCount, string[] Headers, string[] Logs, ExternalSortFrame?[] Frames);
-public sealed record ExternalSortFrame(string Title, string[] Sources, string?[] Records, string?[] Keys, int SelectedIndex, string Output);
+public sealed record ExternalSortFrame(string Title, string[] Sources, string?[] Records, string?[] Keys, int SelectedIndex, string Output)
+{
+    public long RunLength { get; init; }
+    public long LeftRemaining { get; init; }
+    public long RightRemaining { get; init; }
+    public long Written { get; init; }
+}
 
 /// <summary>
 /// File-based merge sorting. Only one row from each current series is held while merging.
@@ -246,6 +252,7 @@ public sealed class ExternalSortService
         await writer.WriteLineAsync(header.AsMemory(), token);
 
         long consumed = 0;
+        long written = 0;
         while (consumed < rows)
         {
             var leftCount = Math.Min(runLength, rows - consumed);
@@ -256,35 +263,33 @@ public sealed class ExternalSortService
             var right = rightCount > 0 ? await b.ReadLineAsync(token) : null;
             while (leftCount > 0 || rightCount > 0)
             {
-                if (leftCount == 0)
+                // При равных ключах раньше идёт запись из левой серии.
+                bool takeLeft = rightCount == 0 ||
+                    (leftCount > 0 && CompareRows(left!, right!, key) <= 0);
+                var row = takeLeft ? left! : right!;
+                await writer.WriteLineAsync(row.AsMemory(), token);
+                written++;
+                var reason = leftCount > 0 && rightCount > 0
+                    ? $"Сравниваем «{Preview(left!)}» и «{Preview(right!)}»."
+                    : $"Серия {(takeLeft ? "B" : "A")} закончилась.";
+                AddLog(log, $"{reason} В C записываем «{Preview(row)}» из {(takeLeft ? "A" : "B")}.",
+                    Frame("Запись одной строки в C", [first, second], [left, right], takeLeft ? 0 : 1, output, key) with
+                    {
+                        RunLength = runLength,
+                        LeftRemaining = leftCount,
+                        RightRemaining = rightCount,
+                        Written = written
+                    });
+
+                if (takeLeft)
                 {
-                    await writer.WriteLineAsync(right!.AsMemory(), token);
-                    rightCount--;
-                    right = rightCount > 0 ? await b.ReadLineAsync(token) : null;
-                }
-                else if (rightCount == 0)
-                {
-                    await writer.WriteLineAsync(left!.AsMemory(), token);
                     leftCount--;
                     left = leftCount > 0 ? await a.ReadLineAsync(token) : null;
                 }
                 else
                 {
-                    var comparison = CompareRows(left!, right!, key);
-                    AddLog(log, $"Сравниваем «{Preview(left!)}» и «{Preview(right!)}». Берём {(comparison <= 0 ? "первую" : "вторую")} запись.",
-                        Frame("Сравнение голов двух серий", [first, second], [left, right], comparison <= 0 ? 0 : 1, output, key));
-                    if (comparison <= 0)
-                    {
-                        await writer.WriteLineAsync(left!.AsMemory(), token);
-                        leftCount--;
-                        left = leftCount > 0 ? await a.ReadLineAsync(token) : null;
-                    }
-                    else
-                    {
-                        await writer.WriteLineAsync(right!.AsMemory(), token);
-                        rightCount--;
-                        right = rightCount > 0 ? await b.ReadLineAsync(token) : null;
-                    }
+                    rightCount--;
+                    right = rightCount > 0 ? await b.ReadLineAsync(token) : null;
                 }
             }
         }

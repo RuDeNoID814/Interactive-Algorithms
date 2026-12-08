@@ -64,6 +64,8 @@ public static class HeapSortAlgorithm
                 $"Меняем местами корень {tracer.ValueAt(0)} и последний элемент кучи {tracer.ValueAt(end)}.");
 
             // Бывший корень (максимум) встал на своё окончательное место.
+            tracer.SetRange(0, end - 1);
+            tracer.SetPointers(("R", 0, "новый корень кучи"));
             tracer.MarkSorted(end, $"Элемент {tracer.ValueAt(end)} занял окончательное место на позиции {end}.");
 
             // Оставшаяся часть кучи снова «просеивается».

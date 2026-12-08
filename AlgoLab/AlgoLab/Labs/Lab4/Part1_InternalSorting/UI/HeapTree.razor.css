@@ -1,0 +1,11 @@
+.heap-view { margin: 1rem 0; }
+.heap-scroll { overflow: auto; border: 1px solid var(--border); border-radius: .6rem; background: var(--surface); }
+.heap-scroll svg { display: block; margin-inline: auto; }
+.heap-scroll line { stroke: #94a3b8; stroke-width: 1.5; }
+.heap-node circle { fill: #f1f5f9; stroke: #64748b; stroke-width: 1.5; }
+.heap-node text { fill: var(--ink); text-anchor: middle; font: 700 13px system-ui, sans-serif; }
+.heap-node .heap-index { font-size: 11px; fill: #475569; }
+.heap-node .heap-pointer { font-size: 11px; fill: #1d4ed8; }
+.heap-node.pointed circle { fill: #dbeafe; stroke: #1d4ed8; stroke-width: 2; }
+.heap-node.compared circle { fill: #fef3c7; stroke: #a16207; stroke-width: 2; }
+.heap-tail { margin: .55rem 0 0; color: #146c43; }

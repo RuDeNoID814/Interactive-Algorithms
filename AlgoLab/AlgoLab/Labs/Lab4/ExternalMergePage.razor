@@ -23,13 +23,17 @@
     </div>
 
     <hr />
-    <h5>1. Выбери CSV-файл и столбец</h5>
+    <h5>1. Исходная таблица и столбец сортировки</h5>
     <p class="text-muted small">Подготовь таблицу в Excel и сохрани как CSV UTF-8. Первая строка — названия столбцов, разделитель — точка с запятой, запятая или табуляция (определяется автоматически). Поля с разделителем внутри заключай в кавычки. Одна запись должна занимать одну строку. Числа можно писать с пробелами между разрядами и с запятой («214 300 000», «98,08»).</p>
     <InputFile OnChange="OnFileSelected" class="form-control" accept=".csv,text/csv" disabled="@Running" />
-
-    @if (SelectedFile is not null)
+    @if (Method == "direct")
     {
-        <p class="text-muted small mt-2">@SelectedFile.Name · @(SelectedFile.Size / 1024) КБ</p>
+        <button type="button" class="btn btn-outline-primary mt-2" @onclick="LoadExample" disabled="@Running">Загрузить пример</button>
+    }
+
+    @if (SelectedFile is not null || UsingExample)
+    {
+        <p class="text-muted small mt-2">@(UsingExample ? "Пример: 16 записей, столбцы «Запись» и «Ключ»." : SelectedFile?.Name)</p>
         <div class="row mt-3">
             <div class="col-md-6 mb-3">
                 <label>Столбец для сортировки</label>
@@ -90,12 +94,46 @@
         <section class="merge-frame mt-3" aria-label="Текущий шаг внешнего слияния">
             <h6>@(CurrentFrame?.Title ?? "Ход сортировки")</h6>
             <p class="mb-3">@(Summary.Logs.ElementAtOrDefault(LogIndex))</p>
-            @if (CurrentFrame is { } frame)
+            @if (CurrentFrame is { RunLength: > 0 } direct)
+            {
+                <p class="merge-run">Длина исходной серии — до <strong>@direct.RunLength</strong>, после слияния — до <strong>@(direct.RunLength * 2)</strong> записей.</p>
+                <div class="merge-tracks">
+                    @for (int i = 0; i < 2; i++)
+                    {
+                        bool current = direct.Records[i] is not null;
+                        bool picked = i == direct.SelectedIndex;
+                        <div class="merge-track">
+                            <strong>@(i == 0 ? "A" : "B")</strong>
+                            <div class="merge-track-item @(current ? "merge-source-current" : "") @(picked ? "merge-source-selected" : "")">
+                                @if (current)
+                                {
+                                    <span class="merge-pointer">↓ Ключ @direct.Keys[i]</span>
+                                    <code>@direct.Records[i]</code>
+                                }
+                                else
+                                {
+                                    <span>Серия закончилась</span>
+                                }
+                            </div>
+                            <span class="text-muted small">В серии до записи: @(i == 0 ? direct.LeftRemaining : direct.RightRemaining)</span>
+                        </div>
+                    }
+                    <div class="merge-track">
+                        <strong>C</strong>
+                        <div class="merge-track-item merge-source-selected">
+                            <span class="merge-pointer">Записано из @(direct.SelectedIndex == 0 ? "A" : "B")</span>
+                            <code>@direct.Records[direct.SelectedIndex]</code>
+                        </div>
+                        <span class="text-muted small">Записей в этом проходе: @direct.Written</span>
+                    </div>
+                </div>
+            }
+            else if (CurrentFrame is { } frame)
             {
                 <div class="merge-sources">
                     @for (int i = 0; i < frame.Records.Length; i++)
                     {
-                        <div class="merge-source @(i == frame.SelectedIndex ? "merge-source-selected" : "")">
+                        <div class="merge-source @(frame.SelectedIndex >= 0 && frame.Records[i] is not null ? "merge-source-current" : "") @(i == frame.SelectedIndex ? "merge-source-selected" : "")">
                             <strong>@frame.Sources[i]</strong>
                             <div class="merge-key">Ключ: @(frame.Keys[i] ?? "—")</div>
                             <code>@(frame.Records[i] ?? "Серия закончилась")</code>
@@ -147,6 +185,26 @@
     private CancellationTokenSource? Request;
     private string LogUrl = "";
     private IBrowserFile? SelectedFile { get; set; }
+    private bool UsingExample { get; set; }
+    private const string ExampleCsv = """
+        Запись;Ключ
+        A1;9
+        A2;3
+        A3;14
+        A4;2
+        A5;12
+        A6;5
+        A7;16
+        A8;1
+        A9;6
+        A10;8
+        A11;4
+        A12;15
+        A13;11
+        A14;7
+        A15;13
+        A16;10
+        """;
     private List<string> Headers { get; set; } = [];
     private int SelectedColumn { get; set; }
     /// <summary>Выбранный тип значений: "text" или "number" (строкой, чтобы список не зависел от регистра букв).</summary>
@@ -178,13 +236,29 @@
         _ => "Выбери один из методов слияния."
     };
 
-    private async Task OnFileSelected(InputFileChangeEventArgs args)
+    private void ResetInput()
     {
         Error = "";
         Summary = null;
         PauseLog();
         LogIndex = -1;
         DownloadUrl = "";
+    }
+
+    private void LoadExample()
+    {
+        ResetInput();
+        SelectedFile = null;
+        UsingExample = true;
+        Headers = ["Запись", "Ключ"];
+        SelectedColumn = 1;
+        SortType = "number";
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs args)
+    {
+        ResetInput();
+        UsingExample = false;
         SelectedFile = args.File;
         Headers = [];
         try
@@ -211,7 +285,7 @@
 
     private async Task RunSort()
     {
-        if (SelectedFile is null)
+        if (SelectedFile is null && !UsingExample)
         {
             Error = "Сначала выбери CSV-файл.";
             return;
@@ -225,10 +299,11 @@
         try
         {
             using var form = new MultipartFormDataContent();
-            await using var stream = SelectedFile.OpenReadStream(MaxFileBytes);
+            await using var stream = SelectedFile?.OpenReadStream(MaxFileBytes)
+                ?? new MemoryStream(Encoding.UTF8.GetBytes(ExampleCsv));
             using var fileContent = new StreamContent(stream);
             fileContent.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
-            form.Add(fileContent, "file", SelectedFile.Name);
+            form.Add(fileContent, "file", SelectedFile?.Name ?? "example.csv");
             form.Add(new StringContent(Method.ToLowerInvariant()), "method");
             form.Add(new StringContent(SelectedColumn.ToString(CultureInfo.InvariantCulture)), "columnIndex");
             form.Add(new StringContent(SortAsNumber.ToString().ToLowerInvariant()), "numeric");
@@ -383,5 +458,9 @@
         public string?[] Keys { get; set; } = [];
         public int SelectedIndex { get; set; }
         public string Output { get; set; } = "";
+        public long RunLength { get; set; }
+        public long LeftRemaining { get; set; }
+        public long RightRemaining { get; set; }
+        public long Written { get; set; }
     }
 }

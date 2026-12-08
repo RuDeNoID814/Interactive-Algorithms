@@ -1,0 +1,62 @@
+@inject IJSRuntime JS
+
+@if (Trace.Steps.Count > 0)
+{
+    var current = Trace.Steps[_index];
+    <section class="recursion-section">
+        <h4>Дерево рекурсивных вызовов</h4>
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_index == 0)" @onclick="() => ChangeStep(_index - 1)">Назад</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_index == Trace.Steps.Count - 1)" @onclick="() => ChangeStep(_index + 1)">Следующий вызов или действие</button>
+            <span class="text-muted small">Шаг @(_index + 1) из @Trace.Steps.Count</span>
+        </div>
+        <input type="range" class="form-range" aria-label="Шаг дерева рекурсии" min="0" max="@(Trace.Steps.Count - 1)" value="@_index"
+               @oninput="e => { if (int.TryParse(e.Value?.ToString(), out int step)) ChangeStep(step); }" />
+        <p aria-live="polite">@current.Message</p>
+        <div class="recursion-scroll" @ref="_tree">
+            <svg class="recursion-tree" role="img" aria-label="Раскрытая часть дерева вызовов"
+                 width="520" height="@(current.VisibleCount * RowHeight + 10)">
+                @for (int i = 0; i < current.VisibleCount; i++)
+                {
+                    var call = Trace.Calls[i];
+                    int x = X(call.Depth);
+                    int y = Y(i);
+                    @if (call.Parent is int parent)
+                    {
+                        int parentX = X(Trace.Calls[parent].Depth);
+                        <path d="@($"M {parentX + 8} {Y(parent) + 10} V {y} H {x}")" />
+                    }
+                    <g class="recursion-node @(i == current.Active ? "current" : "")"
+                       data-current="@(i == current.Active ? "true" : "false")">
+                        <rect x="@x" y="@(y - 11)" width="175" height="22" rx="5" />
+                        <text x="@(x + 8)" y="@y" dominant-baseline="central">@call.Label</text>
+                    </g>
+                }
+            </svg>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public RecursionTrace Trace { get; set; } = new();
+    private ElementReference _tree;
+    private int _index;
+    private bool _scroll;
+    private const int RowHeight = 29;
+
+    private static int X(int depth) => 12 + depth * 20;
+    private static int Y(int row) => 18 + row * RowHeight;
+
+    private void ChangeStep(int index)
+    {
+        _index = index;
+        _scroll = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scroll) return;
+        _scroll = false;
+        await JS.InvokeVoidAsync("algoLabSortDemo.scrollCurrent", _tree);
+    }
+}

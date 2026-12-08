@@ -195,6 +195,11 @@
         <div class="sort-explanation-text">@Current.Message</div>
     </div>
 
+    @if (Demo?.Slug == "sort-heap")
+    {
+        <HeapTree Step="Current" />
+    }
+
     <!-- ========================================= -->
     <!-- ЛОГ ШАГОВ                                 -->
     <!-- ========================================= -->
@@ -556,6 +561,8 @@
         else if (!Current.InRange(index)) classes.Add("sort-bar-dim");
 
         if (Current.PivotIndex == index) classes.Add("sort-bar-pivot");
+        if (Demo?.Slug == "sort-quick-hoare" && Current.Pointers.Any(pointer => pointer.Index == index))
+            classes.Add("sort-bar-pointed");
 
         // Подсветка текущего действия — самая заметная.
         if (Current.IsHighlighted(index))

@@ -1,5 +1,6 @@
 @using AlgoLab.Models
 @using System.Globalization
+@using AlgoLab.Labs.Lab2
 
 @implements IDisposable
 
@@ -98,6 +99,8 @@
     </div>
 </div>
 
+<RecursionTree @key="_trace" Trace="_trace" />
+
 @code {
     private int DiskCount { get; set; } = 4;
     private int Speed { get; set; } = 5;
@@ -115,6 +118,7 @@
     private double AnimY { get; set; }
 
     private CancellationTokenSource? _cts;
+    private RecursionTrace _trace = new();
 
     private const int DiskHeight = 20;
     private const int PegSpacing = 180;
@@ -160,7 +164,8 @@
         for (int size = DiskCount; size >= 1; size--) Towers[0].Add(size);
 
         Moves = new List<Move>();
-        GenerateMoves(DiskCount, 0, 2, 1, Moves);
+        _trace = new RecursionTrace();
+        GenerateMoves(DiskCount, 0, 2, 1, Moves, _trace, null);
     }
 
     private async Task StartPlay()
@@ -317,11 +322,19 @@
     private readonly record struct DiskView(int Size, double X, double Y, double Width, string Color);
     private readonly record struct Move(int Disk, int From, int To);
 
-    private static void GenerateMoves(int n, int from, int to, int via, List<Move> moves)
+    private static void GenerateMoves(int n, int from, int to, int via, List<Move> moves,
+        RecursionTrace trace, int? parent)
     {
-        if (n <= 0) return;
-        GenerateMoves(n - 1, from, via, to, moves);
+        var call = trace.Enter($"Ханой({n}, {(char)('A' + from)} → {(char)('A' + to)})", parent);
+        if (n <= 0)
+        {
+            trace.Record(call, "База рекурсии: переносить нечего, возвращаемся.");
+            return;
+        }
+        GenerateMoves(n - 1, from, via, to, moves, trace, call);
         moves.Add(new Move(n, from, to));
-        GenerateMoves(n - 1, via, to, from, moves);
+        trace.Record(call, $"Переносим диск {n} с {(char)('A' + from)} на {(char)('A' + to)}.");
+        GenerateMoves(n - 1, via, to, from, moves, trace, call);
+        trace.Record(call, $"Все {n} дисков перенесены, возвращаемся из вызова.");
     }
 }

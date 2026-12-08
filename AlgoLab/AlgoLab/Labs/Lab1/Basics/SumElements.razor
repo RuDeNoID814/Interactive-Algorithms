@@ -1,4 +1,3 @@
-@using System.Diagnostics
 @inherits AlgorithmExperimentBase
 
 <h3>Сумма элементов массива</h3>
@@ -54,7 +53,7 @@
 @if (!string.IsNullOrEmpty(Saved))
 {
     <div class="alert alert-success mt-3">
-        @Saved <a href="/history" class="alert-link ms-2">История</a>
+        @Saved <a href="history" class="alert-link ms-2">История</a>
     </div>
 }
 
@@ -85,55 +84,15 @@
                    OnUseCache="UseCachedResult" OnRecalculate="ForceRecalculate" />
 
 @code {
-    private const int Repeats = 100;
-    private const double MinMeasureMs = 2.0;
-
     protected override string AlgorithmSlug => "sum";
     protected override string AlgorithmName => "Сумма элементов";
     protected override string AlgorithmComplexity => "O(n)";
     protected override ComplexityType ComplexityType => ComplexityType.Linear;
+    protected override string ExperimentCacheKey => "array-pass-v2";
 
-    protected override async Task<List<BenchmarkPoint>> RunExperimentLogicAsync(
-        int maxN, int step, int runs, Action<int, int, double> updateProgress)
-    {
-        var points = new List<BenchmarkPoint>();
-        var sizes = BuildSizes(maxN, step);
-        int completed = 0;
-        var rng = new Random();
-
-        foreach (int n in sizes)
-        {
-            int[] v = new int[n];
-            for (int i = 0; i < n; i++)
-            {
-                v[i] = rng.Next(10000);
-                if ((i & 0xFFFFF) == 0) await Task.Yield();
-            }
-
-            double total = 0;
-
-            for (int run = 1; run <= runs; run++)
-            {
-                var sw = Stopwatch.StartNew();
-                int reps = 0;
-                while (reps < Repeats && sw.Elapsed.TotalMilliseconds < MinMeasureMs)
-                {
-                    Algo(v);
-                    reps++;
-                }
-                sw.Stop();
-
-                total += sw.Elapsed.TotalMilliseconds / reps;
-                double progress = (completed + (double)run / runs) * 100 / sizes.Count;
-                updateProgress(n, run, progress);
-                await Task.Yield();
-            }
-
-            points.Add(new BenchmarkPoint { N = n, TimeMs = total / runs });
-            completed++;
-        }
-        return points;
-    }
+    protected override Task<List<BenchmarkPoint>> RunExperimentLogicAsync(
+        int maxN, int step, int runs, Action<int, int, double> updateProgress) =>
+        ArrayPassBenchmark.MeasureAsync(BuildSizes(maxN, step), runs, Algo, updateProgress);
 
     private static long Algo(int[] v)
     {

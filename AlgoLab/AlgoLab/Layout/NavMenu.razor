@@ -1,3 +1,6 @@
+@inject NavigationManager Navigation
+@implements IDisposable
+
 <div class="brand">
     <div class="brand-mark">a_</div>
     <span class="brand-name">AlgoLab</span>
@@ -19,28 +22,24 @@
     <div class="nav-section">
         <div class="nav-section-title">Семестр</div>
 
-        <div class="lab-entry lab-entry-active">
-            <span class="lab-marker"></span>
-            <span>Лабораторная №1</span>
-        </div>
-        <div class="lab-subsections">
-            <NavLink class="lab-sub-link" href="" Match="NavLinkMatch.All">Алгоритмы</NavLink>
-            <NavLink class="lab-sub-link" href="comparison">Сравнение</NavLink>
-            <NavLink class="lab-sub-link" href="history">История</NavLink>
-        </div>
-
-        <NavLink class="lab-entry" href="lab2">
-            <span class="lab-marker"></span>
-            <span>Лабораторная №2</span>
-        </NavLink>
-        <NavLink class="lab-entry" href="lab3">
-            <span class="lab-marker"></span>
-            <span>Лабораторная №3</span>
-        </NavLink>
-        <NavLink class="lab-entry" href="lab4">
-            <span class="lab-marker"></span>
-            <span>Лабораторная №4</span>
-        </NavLink>
+        @{ int activeLab = ActiveLab; }
+        @foreach (var lab in Labs)
+        {
+            bool active = lab.Number == activeLab;
+            <a class="lab-entry @(active ? "lab-entry-active" : "")" href="@lab.Url">
+                <span class="lab-marker"></span>
+                <span>Лабораторная №@lab.Number</span>
+            </a>
+            @if (active)
+            {
+                <div class="lab-subsections">
+                    @foreach (var item in lab.Links)
+                    {
+                        <NavLink class="lab-sub-link" href="@item.Url" Match="NavLinkMatch.All">@item.Title</NavLink>
+                    }
+                </div>
+            }
+        }
     </div>
 
 </nav>
@@ -49,3 +48,34 @@
     <div class="side-note-course">Курс «Алгоритмы и анализ сложности»</div>
     <div class="side-note-purpose">Учебная среда для лабораторных работ</div>
 </div>
+
+@code {
+    private static readonly LabNav[] Labs =
+    [
+        new(1, "", [("Алгоритмы", ""), ("Сравнение", "comparison"), ("История", "history")]),
+        new(2, "lab2", [("Алгоритмы", "lab2"), ("Ханойская башня", "algorithm/hanoi"), ("Кривая дракона", "algorithm/dragon-curve")]),
+        new(3, "lab3", [("Алгоритмы", "lab3"), ("Сравнение очередей", "algorithm/queue#queue-comparison"), ("Round Robin", "algorithm/round-robin#round-robin-comparison")]),
+        new(4, "lab4", [("Внутренние сортировки", "lab4#task-1"), ("Внешние сортировки", "lab4#task-2"), ("Сортировка слов", "lab4/words")]),
+        new(5, "lab5", [("Задания", "lab5"), ("Редактор графов и обходы", "lab5/traversal")])
+    ];
+
+    private int ActiveLab
+    {
+        get
+        {
+            var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+            var sections = path.Split('/', 2);
+            if (sections[0] == "algorithm" && sections.Length == 2)
+                return AlgorithmRegistry.All.FirstOrDefault(algo => algo.Slug == sections[1])?.Laboratory ?? 1;
+            return Labs.FirstOrDefault(lab => lab.Url == sections[0])?.Number ?? 1;
+        }
+    }
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
+    private sealed record LabNav(int Number, string Url, (string Title, string Url)[] Links);
+}

@@ -1,0 +1,217 @@
+@page "/lab5/traversal"
+@using AlgoLab.Labs.Lab5.Graphs
+@implements IDisposable
+@inject IJSRuntime JS
+
+<PageTitle>Редактор графов и обходы BFS и DFS — AlgoLab</PageTitle>
+
+<div class="graph-lab">
+    <header class="lab-heading">
+        <div>
+            <a class="back-link" href="lab5">← Лабораторная №5</a>
+            <h1>Редактор графов и обходы</h1>
+        </div>
+        <div class="lab-actions">
+            <button type="button" class="btn btn-outline-secondary" @onclick="NewGraph">Новый граф</button>
+            <button type="button" class="btn btn-outline-secondary" @onclick="LoadExample">Пример</button>
+            <label class="file-label">Загрузить JSON
+                <InputFile OnChange="LoadAsync" accept=".json,application/json" />
+            </label>
+            <button type="button" class="btn btn-outline-primary" @onclick="SaveAsync">Скачать JSON</button>
+        </div>
+    </header>
+    @if (_notice is not null)
+    {
+        <p class="@(_error ? "alert alert-danger" : "alert alert-success")" role="status">@_notice</p>
+    }
+
+    <div class="editor-layout">
+        <section class="graph-panel canvas-panel">
+            <div class="panel-heading">
+                <h2>Граф</h2>
+                <span>Вершин: @_vertices.Count · Рёбер: @_edges.Count</span>
+            </div>
+            <GraphCanvas Vertices="_vertices" Edges="_edges" Step="CurrentStep"
+                         SelectedVertex="_vertexId" SelectedEdge="_edgeId"
+                         VertexSelected="SelectVertex" EdgeSelected="SelectEdge" />
+            @if (_vertices.Count == 0)
+            {
+                <p class="graph-note">Добавьте первую вершину или загрузите пример.</p>
+            }
+            else
+            {
+                <p class="graph-note">Нажмите на вершину или ребро, чтобы выбрать его для редактирования.</p>
+            }
+        </section>
+
+        <section class="graph-panel editor-panel" aria-label="Редактор графа">
+            <div class="panel-heading">
+                <h2>Вершины</h2>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddVertex">Добавить</button>
+            </div>
+            @if (_vertices.Count > 0)
+            {
+                <label class="field">Вершина
+                    <select class="form-select form-select-sm" @bind="_vertexId" @bind:after="ReadVertex">
+                        @foreach (var vertex in _vertices)
+                        {
+                            <option value="@vertex.Id">@vertex.Label</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Имя
+                    <input class="form-control form-control-sm" maxlength="12" @bind="_label" />
+                </label>
+                <div class="field-pair">
+                    <label class="field">Координата X
+                        <input type="number" class="form-control form-control-sm" @bind="_x"
+                               min="@GraphDocument.Padding" max="@(GraphDocument.Width - GraphDocument.Padding)" />
+                    </label>
+                    <label class="field">Координата Y
+                        <input type="number" class="form-control form-control-sm" @bind="_y"
+                               min="@GraphDocument.Padding" max="@(GraphDocument.Height - GraphDocument.Padding)" />
+                    </label>
+                </div>
+                <div class="lab-actions">
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="SaveVertex">Сохранить вершину</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="DeleteVertex">Удалить</button>
+                </div>
+            }
+
+            <hr />
+            <div class="panel-heading">
+                <h2>Рёбра</h2>
+            </div>
+            @if (_vertices.Count > 0)
+            {
+                <label class="field">Ребро
+                    <select class="form-select form-select-sm" @bind="_edgeId" @bind:after="ReadEdge">
+                        <option value="0">Новое ребро</option>
+                        @foreach (var edge in _edges)
+                        {
+                            <option value="@edge.Id">@Label(edge.From) @(edge.Directed ? "→" : "↔") @Label(edge.To)</option>
+                        }
+                    </select>
+                </label>
+                <div class="field-pair">
+                    <label class="field">Из вершины
+                        <select class="form-select form-select-sm" @bind="_from">
+                            @foreach (var vertex in _vertices)
+                            {
+                                <option value="@vertex.Id">@vertex.Label</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field">В вершину
+                        <select class="form-select form-select-sm" @bind="_to">
+                            @foreach (var vertex in _vertices)
+                            {
+                                <option value="@vertex.Id">@vertex.Label</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <label class="field">Вес
+                    <input type="number" step="any" class="form-control form-control-sm" @bind="_weight" />
+                </label>
+                <label class="direction-field"><input type="checkbox" @bind="_directed" /> Направленное ребро</label>
+                <div class="lab-actions">
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="SaveEdge">
+                        @(_edgeId == 0 ? "Добавить ребро" : "Сохранить ребро")
+                    </button>
+                    @if (_edgeId != 0)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="DeleteEdge">Удалить</button>
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="graph-note">Для добавления ребра нужна вершина.</p>
+            }
+        </section>
+    </div>
+
+    <section class="graph-panel traversal-panel">
+        <h2>Пошаговый обход</h2>
+        <p class="graph-note">BFS идёт по уровням с очередью. DFS идёт вглубь со стеком. Направление ребра учитывается, вес на порядок обхода не влияет.</p>
+        <div class="lab-actions traversal-controls">
+            <label class="field">Стартовая вершина
+                <select class="form-select form-select-sm" @bind="_startId" @bind:after="ResetTraversal">
+                    @foreach (var vertex in _vertices)
+                    {
+                        <option value="@vertex.Id">@vertex.Label</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="btn btn-primary" @onclick="() => Begin(TraversalKind.BreadthFirst)" disabled="@(_vertices.Count == 0)">Начать BFS</button>
+            <button type="button" class="btn btn-outline-primary" @onclick="() => Begin(TraversalKind.DepthFirst)" disabled="@(_vertices.Count == 0)">Начать DFS</button>
+        </div>
+        @if (CurrentStep is { } step)
+        {
+            <div class="traversal-state">
+                <div class="lab-actions">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Previous" disabled="@(_stepIndex == 0)">Назад</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="Next" disabled="@step.Finished">Следующий шаг</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="TogglePlayback" disabled="@step.Finished">
+                        @(_playback is null ? "Автопоказ" : "Пауза")
+                    </button>
+                    <label class="delay-field">Задержка @(_delay) мс
+                        <input type="range" min="200" max="1500" step="100" @bind="_delay" @bind:event="oninput" />
+                    </label>
+                    <span class="step-number">Шаг @(_stepIndex + 1) из @_steps.Count</span>
+                </div>
+                <p class="step-message" aria-live="polite">@step.Message</p>
+                <dl class="traverse-data">
+                    <div><dt>Порядок посещения</dt><dd>@FormatVertices(step.Order)</dd></div>
+                    <div><dt>@(_kind == TraversalKind.BreadthFirst ? "Очередь (первый слева)" : "Стек (верхушка справа)")</dt><dd>@FormatVertices(step.Frontier)</dd></div>
+                </dl>
+                <div class="graph-legend">
+                    <span class="legend-active">Текущий шаг</span>
+                    <span class="legend-frontier">@(_kind == TraversalKind.BreadthFirst ? "В очереди" : "В стеке")</span>
+                    <span class="legend-visited">Посещённые</span>
+                </div>
+            </div>
+        }
+    </section>
+
+    <section class="graph-panel matrix-panel">
+        <h2>Матрица смежности</h2>
+        <p class="graph-note">Строка — откуда идёт ребро, столбец — куда. В ячейке указан вес. Прочерк означает отсутствие ребра, поэтому вес 0 виден отдельно.</p>
+        @if (_vertices.Count > 0)
+        {
+            <div class="matrix-scroll">
+                <table class="matrix" aria-label="Взвешенная матрица смежности">
+                    <thead>
+                        <tr>
+                            <th scope="col">Из / в</th>
+                            @foreach (var vertex in _vertices)
+                            {
+                                <th scope="col">@vertex.Label</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var source in _vertices)
+                        {
+                            <tr>
+                                <th scope="row">@source.Label</th>
+                                @foreach (var target in _vertices)
+                                {
+                                    if (_matrix.TryGetValue((source.Id, target.Id), out var weight))
+                                    {
+                                        <td class="has-edge">@weight.ToString("G29")</td>
+                                    }
+                                    else
+                                    {
+                                        <td>—</td>
+                                    }
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
