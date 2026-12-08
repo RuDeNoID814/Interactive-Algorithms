@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using AlgoLab.Labs.Lab5.Graphs;
 using Microsoft.AspNetCore.Components.Forms;
@@ -16,6 +17,25 @@ public partial class Lab5
     private TraversalKind _kind;
     private CancellationTokenSource? _playback;
     private int _delay = 600;
+
+    /// <summary>Что сейчас показано на холсте: обход, остов или путь.</summary>
+    private string _mode = "traversal";
+    private string? _lastFragment;
+
+    private readonly List<MstStep> _mstSteps = [];
+    private int _mstIndex;
+    private int _mstStartId;
+    private string? _mstNotice;
+    private bool _mstError;
+    private CancellationTokenSource? _mstPlayback;
+
+    private readonly List<DijkstraStep> _pathSteps = [];
+    private int _pathIndex;
+    private int _pathStartId;
+    private int _pathTargetId;
+    private string? _pathNotice;
+    private bool _pathError;
+    private CancellationTokenSource? _pathPlayback;
 
     private int _vertexId;
     private string _label = "";
@@ -44,6 +64,9 @@ public partial class Lab5
         _edges.Clear();
         _edges.AddRange(graph.Edges);
         _startId = _vertexId = _vertices.FirstOrDefault()?.Id ?? 0;
+        _mstStartId = _startId;
+        _pathStartId = _startId;
+        _pathTargetId = _vertices.Skip(1).FirstOrDefault()?.Id ?? _startId;
         _edgeId = 0;
         ReadVertex();
         ReadEdge();
@@ -213,7 +236,10 @@ public partial class Lab5
     {
         _notice = null;
         _error = false;
+        _mode = "traversal";
         ResetTraversal();
+        ResetMst();
+        ResetPath();
         _matrix.Clear();
         foreach (var edge in _edges)
         {
@@ -234,7 +260,10 @@ public partial class Lab5
 
     private void Begin(TraversalKind kind)
     {
+        _mode = "traversal";
         ResetTraversal();
+        ResetMst();
+        ResetPath();
         _kind = kind;
         _steps = GraphTraversal.Walk(Snapshot(), _startId, kind).ToArray();
     }
@@ -294,5 +323,352 @@ public partial class Lab5
         _playback = null;
     }
 
-    public void Dispose() => StopPlayback();
+    public void Dispose()
+    {
+        StopPlayback();
+        StopMstPlayback();
+        StopPathPlayback();
+    }
+
+    // ---------- Задание 3: минимальное остовное дерево (алгоритм Прима) ----------
+
+    private TraversalStep? CanvasStep => _mode == "traversal" ? CurrentStep : null;
+
+    private MstStep? CurrentMstStep => _mstSteps.Count == 0 ? null : _mstSteps[_mstIndex];
+
+    private DijkstraStep? CurrentPathStep => _pathSteps.Count == 0 ? null : _pathSteps[_pathIndex];
+
+    /// <summary>Подсветка холста для текущего алгоритма.</summary>
+    private GraphHighlight? Highlight => _mode switch
+    {
+        "mst" when CurrentMstStep is { } step => new GraphHighlight
+        {
+            Active = step.AddedVertex is int added ? new[] { added } : Array.Empty<int>(),
+            ActiveEdge = step.AddedEdge,
+            TreeVertices = step.TreeVertices,
+            TreeEdges = step.TreeEdges,
+            CandidateEdges = step.CandidateEdges
+        },
+        "path" when CurrentPathStep is { } step => new GraphHighlight
+        {
+            Active = step.Current is int current ? new[] { current } : Array.Empty<int>(),
+            ActiveEdge = step.RelaxedEdge,
+            Settled = step.Settled,
+            Frontier = step.Distances
+                .Where(row => row.Distance is not null && !step.Settled.Contains(row.Vertex))
+                .Select(row => row.Vertex)
+                .ToArray(),
+            PathEdges = PathEdgeIds(step.Path),
+            Notes = step.Distances.ToDictionary(
+                row => row.Vertex,
+                row => row.Distance is decimal distance ? FormatWeight(distance) : "∞")
+        },
+        _ => null
+    };
+
+    private void BuildMst()
+    {
+        ResetMst();
+        if (_vertices.Count == 0)
+        {
+            ShowMstError("Сначала добавьте вершины в граф.");
+            return;
+        }
+
+        if (_mstStartId == 0)
+            _mstStartId = _vertices[0].Id;
+
+        try
+        {
+            _mstSteps.AddRange(MstTraversal.Walk(Snapshot(), _mstStartId));
+            _mode = "mst";
+            ResetTraversal();
+            ResetPath();
+            _mstError = false;
+            _mstNotice = null;
+        }
+        catch (ArgumentOutOfRangeException error)
+        {
+            ShowMstError(error.Message);
+        }
+    }
+
+    private void MstPrevious()
+    {
+        StopMstPlayback();
+        if (_mstIndex > 0) _mstIndex--;
+    }
+
+    private void MstNext()
+    {
+        StopMstPlayback();
+        if (_mstIndex + 1 < _mstSteps.Count) _mstIndex++;
+    }
+
+    private async Task ToggleMstPlayback()
+    {
+        if (_mstPlayback is not null)
+        {
+            StopMstPlayback();
+            return;
+        }
+
+        using var playback = new CancellationTokenSource();
+        _mstPlayback = playback;
+        try
+        {
+            while (_mstIndex + 1 < _mstSteps.Count)
+            {
+                await Task.Delay(_delay, playback.Token);
+                if (!ReferenceEquals(_mstPlayback, playback)) return;
+                _mstIndex++;
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (playback.IsCancellationRequested)
+        {
+            // Ручное управление и редактирование графа останавливают автопоказ.
+        }
+        finally
+        {
+            if (ReferenceEquals(_mstPlayback, playback)) _mstPlayback = null;
+        }
+    }
+
+    private void StopMstPlayback()
+    {
+        _mstPlayback?.Cancel();
+        _mstPlayback = null;
+    }
+
+    private void ResetMst()
+    {
+        StopMstPlayback();
+        _mstSteps.Clear();
+        _mstIndex = 0;
+        if (_mode == "mst") _mode = "traversal";
+    }
+
+    private void ShowMstError(string message)
+    {
+        _mstNotice = message;
+        _mstError = true;
+    }
+
+    private async Task SaveMstAsync()
+    {
+        if (CurrentMstStep is not { } step || step.TreeEdges.Length == 0)
+        {
+            ShowMstError("Сначала постройте остовное дерево.");
+            return;
+        }
+
+        try
+        {
+            var document = new MstDocument
+            {
+                Graph = Snapshot(),
+                TreeEdges = step.TreeEdges,
+                TotalWeight = step.TotalWeight,
+                StartVertex = _mstStartId
+            };
+            await JS.InvokeVoidAsync("algoLabSortDemo.downloadTextFile", "mst.json", document.ToJson());
+            _mstError = false;
+            _mstNotice = "Остов сохранён в файл mst.json.";
+        }
+        catch (JSException)
+        {
+            ShowMstError("Браузер не смог скачать файл.");
+        }
+    }
+
+    private async Task LoadMstAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            await using var stream = args.File.OpenReadStream(1024 * 1024);
+            var document = await MstDocument.ReadAsync(stream);
+            LoadGraph(document.Graph);
+            if (document.StartVertex != 0 && _vertices.Any(vertex => vertex.Id == document.StartVertex))
+                _mstStartId = document.StartVertex;
+
+            _mstSteps.Add(new MstStep(
+                $"Загружено сохранённое остовное дерево: {document.TreeEdges.Length} рёбер, "
+                + $"суммарный вес {FormatWeight(document.TotalWeight)}.",
+                _vertices.Select(vertex => vertex.Id).ToArray(),
+                document.TreeEdges, [], null, null, document.TotalWeight, Finished: true));
+            _mode = "mst";
+            _mstError = false;
+            _mstNotice = $"Загружены граф и остов из файла «{args.File.Name}».";
+        }
+        catch (JsonException)
+        {
+            ShowMstError("Не удалось прочитать JSON остовного дерева.");
+        }
+        catch (InvalidDataException error)
+        {
+            ShowMstError(error.Message);
+        }
+        catch (IOException error)
+        {
+            ShowMstError(error.Message);
+        }
+    }
+
+    // ---------- Задание 4: кратчайший путь (алгоритм Дейкстры) ----------
+
+    private void BuildPath()
+    {
+        ResetPath();
+        if (_vertices.Count < 2)
+        {
+            ShowPathError("Для поиска пути нужно хотя бы две вершины.");
+            return;
+        }
+
+        if (_pathStartId == 0) _pathStartId = _vertices[0].Id;
+        if (_pathTargetId == 0) _pathTargetId = _vertices[1].Id;
+        if (_pathStartId == _pathTargetId)
+        {
+            ShowPathError("Старт и финиш совпадают — выберите разные вершины.");
+            return;
+        }
+
+        if (_edges.Any(edge => edge.Weight < 0))
+        {
+            ShowPathError("Дейкстра работает только с неотрицательными весами: уберите отрицательные рёбра.");
+            return;
+        }
+
+        try
+        {
+            _pathSteps.AddRange(DijkstraTraversal.Walk(Snapshot(), _pathStartId, _pathTargetId));
+            _mode = "path";
+            ResetTraversal();
+            ResetMst();
+            _pathError = false;
+            _pathNotice = null;
+        }
+        catch (InvalidOperationException error)
+        {
+            ShowPathError(error.Message);
+        }
+        catch (ArgumentOutOfRangeException error)
+        {
+            ShowPathError(error.Message);
+        }
+    }
+
+    private void PathPrevious()
+    {
+        StopPathPlayback();
+        if (_pathIndex > 0) _pathIndex--;
+    }
+
+    private void PathNext()
+    {
+        StopPathPlayback();
+        if (_pathIndex + 1 < _pathSteps.Count) _pathIndex++;
+    }
+
+    private async Task TogglePathPlayback()
+    {
+        if (_pathPlayback is not null)
+        {
+            StopPathPlayback();
+            return;
+        }
+
+        using var playback = new CancellationTokenSource();
+        _pathPlayback = playback;
+        try
+        {
+            while (_pathIndex + 1 < _pathSteps.Count)
+            {
+                await Task.Delay(_delay, playback.Token);
+                if (!ReferenceEquals(_pathPlayback, playback)) return;
+                _pathIndex++;
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (playback.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_pathPlayback, playback)) _pathPlayback = null;
+        }
+    }
+
+    private void StopPathPlayback()
+    {
+        _pathPlayback?.Cancel();
+        _pathPlayback = null;
+    }
+
+    private void ResetPath()
+    {
+        StopPathPlayback();
+        _pathSteps.Clear();
+        _pathIndex = 0;
+        if (_mode == "path") _mode = "traversal";
+    }
+
+    private void ShowPathError(string message)
+    {
+        _pathNotice = message;
+        _pathError = true;
+    }
+
+    private int[] PathEdgeIds(int[] path)
+    {
+        var result = new List<int>();
+        for (int i = 0; i + 1 < path.Length; i++)
+        {
+            var edge = _edges.FirstOrDefault(candidate =>
+                candidate.From == path[i] && candidate.To == path[i + 1]
+                || (!candidate.Directed && candidate.From == path[i + 1] && candidate.To == path[i]));
+            if (edge is not null) result.Add(edge.Id);
+        }
+        return result.ToArray();
+    }
+
+    private string FormatWeight(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
+
+    private string FormatEdges(int[] edgeIds)
+    {
+        if (edgeIds.Length == 0) return "—";
+
+        var parts = new List<string>(edgeIds.Length);
+        foreach (int id in edgeIds)
+        {
+            var edge = _edges.FirstOrDefault(candidate => candidate.Id == id);
+            if (edge is null) continue;
+            parts.Add($"{Label(edge.From)}—{Label(edge.To)} ({FormatWeight(edge.Weight)})");
+        }
+        return parts.Count == 0 ? "—" : string.Join(", ", parts);
+    }
+
+    /// <summary>Прокрутка к нужной секции, когда перешли по ссылке вида /lab5/traversal#mst.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        string fragment = Navigation.ToAbsoluteUri(Navigation.Uri).Fragment.TrimStart('#');
+        if (fragment.Length == 0)
+        {
+            _lastFragment = null;
+            return;
+        }
+
+        if (fragment == _lastFragment) return;
+        _lastFragment = fragment;
+
+        try
+        {
+            await JS.InvokeVoidAsync("algoLabGraph.scrollToId", fragment);
+        }
+        catch (JSException)
+        {
+            // Страница работает и без прокрутки — например, если скрипт ещё не загрузился.
+        }
+    }
 }

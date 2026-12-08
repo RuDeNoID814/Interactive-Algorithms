@@ -13,8 +13,9 @@
     @foreach (var edge in Edges)
     {
         var line = EdgeLine(edge);
-        bool active = edge.Id == (Step is null ? SelectedEdge : Step.Edge);
-        <g @key="(false, edge.Id)" class="graph-edge @(active ? "is-active" : "")"
+        string state = EdgeState(edge);
+        bool active = state == "is-active";
+        <g @key="(false, edge.Id)" class="graph-edge @state"
            role="button" tabindex="0" aria-label="@Describe(edge)" @onclick="() => EdgeSelected.InvokeAsync(edge.Id)"
            @onkeydown="e => OnKey(e, edge.Id, EdgeSelected)">
             <title>@Describe(edge)</title>
@@ -30,7 +31,13 @@
            @onkeydown="e => OnKey(e, vertex.Id, VertexSelected)">
             <title>Вершина @vertex.Label</title>
             <circle r="20" />
-            <text y="@(vertex.Label.Length > 4 ? 29 : 0)" dy=".35em">@vertex.Label</text>
+            <text y="@(vertex.Label.Length > 4 ? 29 : 0)" dy=".35em">
+                @vertex.Label
+                @if (Note(vertex.Id) is { } note)
+                {
+                    <tspan class="graph-note-label" x="0" dy="15">@note</tspan>
+                }
+            </text>
         </g>
     }
 </svg>
@@ -41,6 +48,7 @@
     [Parameter] public int SelectedVertex { get; set; }
     [Parameter] public int SelectedEdge { get; set; }
     [Parameter] public TraversalStep? Step { get; set; }
+    [Parameter] public GraphHighlight? Highlight { get; set; }
     [Parameter] public EventCallback<int> VertexSelected { get; set; }
     [Parameter] public EventCallback<int> EdgeSelected { get; set; }
 
@@ -57,11 +65,43 @@
 
     private string VertexState(int id)
     {
-        if (Step is null) return id == SelectedVertex ? "is-active" : "";
-        if (Step.Vertex == id) return "is-active";
-        if (Step.Frontier.Contains(id)) return "is-frontier";
-        return Step.Order.Contains(id) ? "is-visited" : "";
+        if (Step is not null)
+        {
+            if (Step.Vertex == id) return "is-active";
+            if (Step.Frontier.Contains(id)) return "is-frontier";
+            return Step.Order.Contains(id) ? "is-visited" : "";
+        }
+
+        if (Highlight is { } highlight)
+        {
+            if (highlight.Active.Contains(id)) return "is-active";
+            if (highlight.TreeVertices.Contains(id)) return "is-tree";
+            if (highlight.Settled.Contains(id)) return "is-visited";
+            if (highlight.Frontier.Contains(id)) return "is-frontier";
+        }
+
+        return id == SelectedVertex ? "is-active" : "";
     }
+
+    /// <summary>Состояние ребра: шаг обхода, шаг остовного дерева или шаг поиска пути.</summary>
+    private string EdgeState(GraphEdge edge)
+    {
+        if (Step is not null && Step.Edge == edge.Id)
+            return "is-active";
+
+        if (Highlight is { } highlight)
+        {
+            if (highlight.ActiveEdge == edge.Id) return "is-active";
+            if (highlight.PathEdges.Contains(edge.Id)) return "is-path";
+            if (highlight.TreeEdges.Contains(edge.Id)) return "is-tree";
+            if (highlight.CandidateEdges.Contains(edge.Id)) return "is-candidate";
+        }
+
+        return Step is null && SelectedEdge == edge.Id ? "is-active" : "";
+    }
+
+    private string? Note(int id) =>
+        Highlight is { } highlight && highlight.Notes.TryGetValue(id, out string? note) ? note : null;
 
     private string Describe(GraphEdge edge) =>
         $"{_vertices[edge.From].Label} {(edge.Directed ? "→" : "↔")} {_vertices[edge.To].Label}, вес {edge.Weight:G29}";
