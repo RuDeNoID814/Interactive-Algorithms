@@ -61,7 +61,8 @@ public class ExperimentsController : ControllerBase
             return BadRequest("Размер, шаг и число запусков должны быть положительными.");
         if (!double.IsFinite(experiment.Mse) || experiment.Mse < 0 ||
             !double.IsFinite(experiment.R2) || !double.IsFinite(experiment.ApproximationCoefficient) ||
-            experiment.Points.Any(p => !double.IsFinite(p.TimeMs) || p.TimeMs < 0 ||
+            experiment.Points is null ||
+            experiment.Points.Any(p => p is null || !double.IsFinite(p.TimeMs) || p.TimeMs < 0 ||
                 !double.IsFinite(p.ApproximationTimeMs)))
             return BadRequest("Эксперимент содержит недопустимые значения измерений.");
 

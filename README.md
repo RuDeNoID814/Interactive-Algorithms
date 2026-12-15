@@ -71,4 +71,4 @@ AlgoLab/
 dotnet build AlgoLab/AlgoLab.sln
 ```
 
-После пуша в `main` [GitHub Actions](.github/workflows/deploy.yml) собирает клиент и записывает статические файлы в ветку `gh-pages`. API запускается отдельно.
+После пуша в `main` [GitHub Actions](.github/workflows/deploy.yml) собирает клиент и записывает статические файлы в ветку `gh-pages`. API запускается отдельно. Для клиента на GitHub Pages укажи публичный HTTPS-адрес API в переменной репозитория `ALGOLAB_API_BASE_URL` (Settings → Secrets and variables → Actions → Variables). Без неё в Production клиент отправляет API-запросы на домен, с которого загружен, по пути `/api/`. В Development адрес берётся из `wwwroot/appsettings.Development.json`.

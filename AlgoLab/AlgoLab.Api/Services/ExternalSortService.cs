@@ -117,13 +117,14 @@ public sealed class ExternalSortService
         bool numeric,
         CancellationToken cancellationToken)
     {
-        using var reader = new StreamReader(upload, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
-        var header = await reader.ReadLineAsync(cancellationToken);
+        using var readerStream = new StreamReader(upload, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        var reader = new CsvRecordReader(readerStream);
+        var header = await reader.ReadAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(header)) throw new InvalidDataException("Файл пустой.");
 
         // Excel в русской локали сохраняет CSV с «;», в английской — с «,»: определяем сами.
-        var delimiter = DetectDelimiter(header);
-        var headers = ParseCsvLine(header, delimiter).ToArray();
+        var delimiter = CsvRecords.DetectDelimiter(header);
+        var headers = CsvRecords.Parse(header, delimiter).ToArray();
         if (columnIndex < 0 || columnIndex >= headers.Length)
         {
             throw new InvalidDataException("Выбранного столбца нет в заголовке CSV.");
@@ -133,10 +134,10 @@ public sealed class ExternalSortService
         await using var writer = new StreamWriter(outputPath, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         await writer.WriteLineAsync(header.AsMemory(), cancellationToken);
         string? row;
-        while ((row = await reader.ReadLineAsync(cancellationToken)) is not null)
+        while ((row = await reader.ReadAsync(cancellationToken)) is not null)
         {
             if (row.Length == 0) continue;
-            var cells = ParseCsvLine(row, delimiter);
+            var cells = CsvRecords.Parse(row, delimiter);
             if (cells.Count != headers.Length)
             {
                 throw new InvalidDataException($"Строка {rowCount + 2} содержит {cells.Count} полей, а в заголовке {headers.Length}.");
@@ -208,8 +209,9 @@ public sealed class ExternalSortService
 
     private static async Task DistributeFixedRunsAsync(string source, string[] paths, long rows, long runLength, KeySpec key, SortLog log, CancellationToken token)
     {
-        using var reader = new StreamReader(source, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        var header = await reader.ReadLineAsync(token) ?? "";
+        using var readerStream = new StreamReader(source, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var reader = new CsvRecordReader(readerStream);
+        var header = await reader.ReadAsync(token) ?? "";
         var writers = paths.Select(path => new StreamWriter(path, false, new UTF8Encoding(false))).ToArray();
         try
         {
@@ -224,7 +226,7 @@ public sealed class ExternalSortService
                 var lastRow = "";
                 for (long i = 0; i < count; i++)
                 {
-                    var row = await reader.ReadLineAsync(token);
+                    var row = await reader.ReadAsync(token);
                     if (row is null) break;
                     if (i == 0) firstRow = row;
                     lastRow = row;
@@ -244,11 +246,13 @@ public sealed class ExternalSortService
 
     private static async Task MergeTwoFilesAsync(string first, string second, string output, long rows, long runLength, KeySpec key, SortLog log, CancellationToken token)
     {
-        using var a = new StreamReader(first, Encoding.UTF8);
-        using var b = new StreamReader(second, Encoding.UTF8);
+        using var aStream = new StreamReader(first, Encoding.UTF8);
+        var a = new CsvRecordReader(aStream);
+        using var bStream = new StreamReader(second, Encoding.UTF8);
+        var b = new CsvRecordReader(bStream);
         await using var writer = new StreamWriter(output, false, new UTF8Encoding(false));
-        var header = await a.ReadLineAsync(token) ?? await b.ReadLineAsync(token) ?? "";
-        _ = await b.ReadLineAsync(token);
+        var header = await a.ReadAsync(token) ?? await b.ReadAsync(token) ?? "";
+        _ = await b.ReadAsync(token);
         await writer.WriteLineAsync(header.AsMemory(), token);
 
         long consumed = 0;
@@ -259,8 +263,8 @@ public sealed class ExternalSortService
             consumed += leftCount;
             var rightCount = Math.Min(runLength, rows - consumed);
             consumed += rightCount;
-            var left = leftCount > 0 ? await a.ReadLineAsync(token) : null;
-            var right = rightCount > 0 ? await b.ReadLineAsync(token) : null;
+            var left = leftCount > 0 ? await a.ReadAsync(token) : null;
+            var right = rightCount > 0 ? await b.ReadAsync(token) : null;
             while (leftCount > 0 || rightCount > 0)
             {
                 // При равных ключах раньше идёт запись из левой серии.
@@ -284,12 +288,12 @@ public sealed class ExternalSortService
                 if (takeLeft)
                 {
                     leftCount--;
-                    left = leftCount > 0 ? await a.ReadLineAsync(token) : null;
+                    left = leftCount > 0 ? await a.ReadAsync(token) : null;
                 }
                 else
                 {
                     rightCount--;
-                    right = rightCount > 0 ? await b.ReadLineAsync(token) : null;
+                    right = rightCount > 0 ? await b.ReadAsync(token) : null;
                 }
             }
         }
@@ -297,12 +301,13 @@ public sealed class ExternalSortService
 
     private static async Task MergeThreeFilesAsync(string[] inputs, string output, long rows, long runLength, KeySpec key, SortLog log, CancellationToken token)
     {
-        var readers = inputs.Select(path => new StreamReader(path, Encoding.UTF8)).ToArray();
+        var streams = inputs.Select(path => new StreamReader(path, Encoding.UTF8)).ToArray();
+        var readers = streams.Select(stream => new CsvRecordReader(stream)).ToArray();
         await using var writer = new StreamWriter(output, false, new UTF8Encoding(false));
         try
         {
-            var header = await readers[0].ReadLineAsync(token) ?? "";
-            for (var i = 1; i < readers.Length; i++) _ = await readers[i].ReadLineAsync(token);
+            var header = await readers[0].ReadAsync(token) ?? "";
+            for (var i = 1; i < readers.Length; i++) _ = await readers[i].ReadAsync(token);
             await writer.WriteLineAsync(header.AsMemory(), token);
             var consumed = 0L;
 
@@ -317,7 +322,7 @@ public sealed class ExternalSortService
                 var current = new string?[3];
                 for (var i = 0; i < 3; i++)
                 {
-                    if (remaining[i] > 0) current[i] = await readers[i].ReadLineAsync(token);
+                    if (remaining[i] > 0) current[i] = await readers[i].ReadAsync(token);
                 }
 
                 while (remaining.Any(count => count > 0))
@@ -342,13 +347,13 @@ public sealed class ExternalSortService
                     }
                     await writer.WriteLineAsync(current[smallest]!.AsMemory(), token);
                     remaining[smallest]--;
-                    current[smallest] = remaining[smallest] > 0 ? await readers[smallest].ReadLineAsync(token) : null;
+                    current[smallest] = remaining[smallest] > 0 ? await readers[smallest].ReadAsync(token) : null;
                 }
             }
         }
         finally
         {
-            foreach (var reader in readers) reader.Dispose();
+            foreach (var stream in streams) stream.Dispose();
         }
     }
 
@@ -356,8 +361,9 @@ public sealed class ExternalSortService
     {
         var aPath = Path.Combine(directory, $"natural-{pass}-a.csv");
         var bPath = Path.Combine(directory, $"natural-{pass}-b.csv");
-        using var reader = new StreamReader(source, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        var header = await reader.ReadLineAsync(token) ?? "";
+        using var readerStream = new StreamReader(source, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var reader = new CsvRecordReader(readerStream);
+        var header = await reader.ReadAsync(token) ?? "";
         await using var a = new StreamWriter(aPath, false, new UTF8Encoding(false));
         await using var b = new StreamWriter(bPath, false, new UTF8Encoding(false));
         await a.WriteLineAsync(header.AsMemory(), token);
@@ -369,7 +375,7 @@ public sealed class ExternalSortService
         var firstInRun = "";
         var currentWriter = a;
         string? line;
-        while ((line = await reader.ReadLineAsync(token)) is not null)
+        while ((line = await reader.ReadAsync(token)) is not null)
         {
             if (line == RunMarker) continue;
             if (rowsInRun > 0 && CompareRows(previous, line, key) > 0)
@@ -400,11 +406,13 @@ public sealed class ExternalSortService
 
     private static async Task<(string Path, long Runs)> MergeNaturalFilesAsync(string aPath, string bPath, string output, KeySpec key, SortLog log, CancellationToken token)
     {
-        using var a = new StreamReader(aPath, Encoding.UTF8);
-        using var b = new StreamReader(bPath, Encoding.UTF8);
+        using var aStream = new StreamReader(aPath, Encoding.UTF8);
+        var a = new CsvRecordReader(aStream);
+        using var bStream = new StreamReader(bPath, Encoding.UTF8);
+        var b = new CsvRecordReader(bStream);
         await using var writer = new StreamWriter(output, false, new UTF8Encoding(false));
-        var header = await a.ReadLineAsync(token) ?? await b.ReadLineAsync(token) ?? "";
-        _ = await b.ReadLineAsync(token);
+        var header = await a.ReadAsync(token) ?? await b.ReadAsync(token) ?? "";
+        _ = await b.ReadAsync(token);
         await writer.WriteLineAsync(header.AsMemory(), token);
         var mergedRuns = 0L;
 
@@ -450,16 +458,16 @@ public sealed class ExternalSortService
         return (output, mergedRuns);
     }
 
-    private static async Task<string?> StartNaturalRunAsync(StreamReader reader, CancellationToken token)
+    private static async Task<string?> StartNaturalRunAsync(CsvRecordReader reader, CancellationToken token)
     {
         string? line;
-        while ((line = await reader.ReadLineAsync(token)) is not null && line == RunMarker) { }
+        while ((line = await reader.ReadAsync(token)) is not null && line == RunMarker) { }
         return line;
     }
 
-    private static async Task<string?> ReadNaturalRunRowAsync(StreamReader reader, CancellationToken token)
+    private static async Task<string?> ReadNaturalRunRowAsync(CsvRecordReader reader, CancellationToken token)
     {
-        var line = await reader.ReadLineAsync(token);
+        var line = await reader.ReadAsync(token);
         return line is null || line == RunMarker ? null : line;
     }
 
@@ -498,10 +506,11 @@ public sealed class ExternalSortService
 
     private static async Task StripRunMarkersAsync(string source, string output, CancellationToken token)
     {
-        using var reader = new StreamReader(source, Encoding.UTF8);
+        using var readerStream = new StreamReader(source, Encoding.UTF8);
+        var reader = new CsvRecordReader(readerStream);
         await using var writer = new StreamWriter(output, false, new UTF8Encoding(false));
         string? line;
-        while ((line = await reader.ReadLineAsync(token)) is not null)
+        while ((line = await reader.ReadAsync(token)) is not null)
         {
             if (line != RunMarker) await writer.WriteLineAsync(line.AsMemory(), token);
         }
@@ -509,8 +518,8 @@ public sealed class ExternalSortService
 
     private static int CompareRows(string left, string right, KeySpec key)
     {
-        var a = ParseCsvLine(left, key.Delimiter)[key.Column].Trim();
-        var b = ParseCsvLine(right, key.Delimiter)[key.Column].Trim();
+        var a = CsvRecords.Parse(left, key.Delimiter)[key.Column].Trim();
+        var b = CsvRecords.Parse(right, key.Delimiter)[key.Column].Trim();
         if (key.Numeric)
         {
             TryParseNumber(a, out var leftValue);
@@ -543,64 +552,7 @@ public sealed class ExternalSortService
             out number);
     }
 
-    /// <summary>
-    /// Определяет разделитель полей по строке заголовка (вне кавычек): «;», «,» или табуляция.
-    /// </summary>
-    public static char DetectDelimiter(string header)
-    {
-        int semicolons = 0, commas = 0, tabs = 0;
-        var quoted = false;
-
-        foreach (var ch in header)
-        {
-            if (ch == '"') quoted = !quoted;
-            else if (!quoted)
-            {
-                if (ch == ';') semicolons++;
-                else if (ch == ',') commas++;
-                else if (ch == '\t') tabs++;
-            }
-        }
-
-        if (tabs > semicolons && tabs > commas) return '\t';
-        return semicolons > commas ? ';' : ',';
-    }
-
     private static string DelimiterName(char delimiter) => delimiter == '\t' ? "табуляция" : delimiter.ToString();
-
-    public static List<string> ParseCsvLine(string line, char delimiter = ',')
-    {
-        var cells = new List<string>();
-        var cell = new StringBuilder();
-        var quoted = false;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var ch = line[i];
-            if (ch == '"')
-            {
-                if (quoted && i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    cell.Append('"');
-                    i++;
-                }
-                else
-                {
-                    quoted = !quoted;
-                }
-            }
-            else if (ch == delimiter && !quoted)
-            {
-                cells.Add(cell.ToString());
-                cell.Clear();
-            }
-            else
-            {
-                cell.Append(ch);
-            }
-        }
-        cells.Add(cell.ToString());
-        return cells;
-    }
 
     private static string Preview(string row) => row.Length <= 70 ? row : row[..67] + "…";
 
@@ -609,7 +561,7 @@ public sealed class ExternalSortService
     private static ExternalSortFrame Frame(string title, string[] sources, string?[] records, int selected, string output, KeySpec key) =>
         new(title, sources.Select(Path.GetFileName).Select(name => name ?? "").ToArray(),
             records.Select(row => row is null ? null : row.Length <= 240 ? row : row[..237] + "…").ToArray(),
-            records.Select(row => row is null ? null : Preview(ParseCsvLine(row, key.Delimiter)[key.Column])).ToArray(),
+            records.Select(row => row is null ? null : Preview(CsvRecords.Parse(row, key.Delimiter)[key.Column])).ToArray(),
             selected, Path.GetFileName(output));
 
     // Keep a small preview for the browser; the full action log goes to disk.

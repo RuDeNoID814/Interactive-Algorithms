@@ -8,7 +8,7 @@
             </div>
             <p class="catalog-subtitle">Эмпирический анализ временной сложности алгоритмов</p>
         </div>
-        <a href="/comparison" class="compare-button">
+        <a href="comparison" class="compare-button">
             <span class="compare-icon">&#8644;</span>
             Сравнить алгоритмы
         </a>
@@ -48,7 +48,7 @@
             <div class="algo-grid">
                 @foreach (var algo in category)
                 {
-                    <a href="@($"/algorithm/{algo.Slug}")" class="algo-card">
+                    <a href="@($"algorithm/{algo.Slug}")" class="algo-card">
 
                         <div class="algo-card-top">
                             <span class="algo-card-complexity">@algo.Complexity</span>

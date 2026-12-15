@@ -1,6 +1,7 @@
 @using System.Globalization
 @using System.Net.Http.Headers
 @using System.Text
+@using AlgoLab.Labs.Lab4.Part2_ExternalSorting
 @inject HttpClient Http
 @inject IJSRuntime JS
 @implements IDisposable
@@ -24,7 +25,7 @@
 
     <hr />
     <h5>1. Исходная таблица и столбец сортировки</h5>
-    <p class="text-muted small">Подготовь таблицу в Excel и сохрани как CSV UTF-8. Первая строка — названия столбцов, разделитель — точка с запятой, запятая или табуляция (определяется автоматически). Поля с разделителем внутри заключай в кавычки. Одна запись должна занимать одну строку. Числа можно писать с пробелами между разрядами и с запятой («214 300 000», «98,08»).</p>
+    <p class="text-muted small">Подготовь таблицу в Excel и сохрани как CSV UTF-8. Первая запись содержит названия столбцов. Разделитель — точка с запятой, запятая или табуляция (определяется автоматически). Поля с разделителем или переносом строки заключай в кавычки. Числа можно писать с пробелами между разрядами и с запятой («214 300 000», «98,08»).</p>
     <InputFile OnChange="OnFileSelected" class="form-control" accept=".csv,text/csv" disabled="@Running" />
     @if (Method == "direct")
     {
@@ -152,7 +153,7 @@
                         <span>Серия записана во вспомогательный файл.</span>
                     }
                 </div>
-                <p class="text-muted small mt-2 mb-0">Показаны короткие представления записей. В результирующий CSV переносится вся исходная строка.</p>
+                <p class="text-muted small mt-2 mb-0">Показаны короткие представления записей. В результирующий CSV переносится вся исходная запись.</p>
             }
         </section>
         <div class="merge-log mt-4">
@@ -265,15 +266,15 @@
         {
             await using var stream = SelectedFile.OpenReadStream(MaxFileBytes);
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var firstLine = await reader.ReadLineAsync();
-            if (string.IsNullOrWhiteSpace(firstLine))
+            var header = await new CsvRecordReader(reader).ReadAsync();
+            if (string.IsNullOrWhiteSpace(header))
             {
                 Error = "Файл пустой или в нём нет строки заголовков.";
                 SelectedFile = null;
                 return;
             }
 
-            Headers = ParseCsvHeader(firstLine);
+            Headers = CsvRecords.Parse(header, CsvRecords.DetectDelimiter(header));
             SelectedColumn = 0;
         }
         catch (Exception ex)
@@ -396,48 +397,6 @@
         Disposed = true;
         PauseLog();
         Request?.Cancel();
-    }
-
-    /// <summary>Определяет разделитель по заголовку: «;», «,» или табуляция (вне кавычек).</summary>
-    private static char DetectDelimiter(string header)
-    {
-        int semicolons = 0, commas = 0, tabs = 0;
-        var quoted = false;
-
-        foreach (var ch in header)
-        {
-            if (ch == '"') quoted = !quoted;
-            else if (!quoted)
-            {
-                if (ch == ';') semicolons++;
-                else if (ch == ',') commas++;
-                else if (ch == '\t') tabs++;
-            }
-        }
-
-        if (tabs > semicolons && tabs > commas) return '\t';
-        return semicolons > commas ? ';' : ',';
-    }
-
-    private static List<string> ParseCsvHeader(string line)
-    {
-        var delimiter = DetectDelimiter(line);
-        var cells = new List<string>();
-        var cell = new StringBuilder();
-        var quoted = false;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var ch = line[i];
-            if (ch == '"')
-            {
-                if (quoted && i + 1 < line.Length && line[i + 1] == '"') { cell.Append('"'); i++; }
-                else quoted = !quoted;
-            }
-            else if (ch == delimiter && !quoted) { cells.Add(cell.ToString()); cell.Clear(); }
-            else cell.Append(ch);
-        }
-        cells.Add(cell.ToString());
-        return cells;
     }
 
     private sealed class ExternalSortSummaryDto

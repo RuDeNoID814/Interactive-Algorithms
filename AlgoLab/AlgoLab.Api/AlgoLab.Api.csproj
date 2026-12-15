@@ -10,6 +10,7 @@
   <ItemGroup>
     <!-- Один и тот же компаратор русских слов используется и в браузере, и на сервере. -->
     <Compile Include="..\AlgoLab\Labs\Lab4\Part2_ExternalSorting\RussianTextComparer.cs" Link="Services\RussianTextComparer.cs" />
+    <Compile Include="..\AlgoLab\Labs\Lab4\Part2_ExternalSorting\CsvRecords.cs" Link="Services\CsvRecords.cs" />
   </ItemGroup>
 
   <ItemGroup>

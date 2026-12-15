@@ -18,6 +18,24 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Configure API endpoint
+        env:
+          ALGOLAB_API_BASE_URL: ${{ vars.ALGOLAB_API_BASE_URL }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          url = os.environ.get("ALGOLAB_API_BASE_URL", "").strip()
+          if url:
+              parsed = urlsplit(url)
+              if parsed.scheme != "https" or not parsed.hostname or parsed.query or parsed.fragment or parsed.username:
+                  raise SystemExit("ALGOLAB_API_BASE_URL must be an HTTPS base URL.")
+              path = Path("AlgoLab/AlgoLab/wwwroot/appsettings.Production.json")
+              path.write_text(json.dumps({"Api": {"BaseUrl": url}}), encoding="utf-8")
+          PYTHON
+
       - name: Publish
         run: dotnet publish AlgoLab/AlgoLab/AlgoLab.csproj -c Release -o release --nologo
 

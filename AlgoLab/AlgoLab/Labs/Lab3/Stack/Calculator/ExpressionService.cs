@@ -59,6 +59,8 @@ public static class ExpressionService
                         if (b == 0) throw new DivideByZeroException("Деление на ноль.");
                         r = a / b; break;
                 }
+                if (!double.IsFinite(r))
+                    throw new ArithmeticException($"Операция «{raw}» не дала конечного числа.");
                 stack.Push(r);
                 if (capture) action = $"{Fmt(a)} {raw} {Fmt(b)} = {Fmt(r)}";
             }
@@ -80,11 +82,15 @@ public static class ExpressionService
                     case "cos": r = Math.Cos(a); break;
                     default: r = -a; break;
                 }
+                if (!double.IsFinite(r))
+                    throw new ArithmeticException($"Операция «{raw}» не дала конечного числа.");
                 stack.Push(r);
                 if (capture) action = $"{raw}({Fmt(a)}) = {Fmt(r)}";
             }
             else if (double.TryParse(raw, NumberStyles.Float, Inv, out var num))
             {
+                if (!double.IsFinite(num))
+                    throw new FormatException($"Число «{raw}» выходит за допустимый диапазон.");
                 stack.Push(num);
                 action = "Push";
             }
@@ -151,8 +157,10 @@ public static class ExpressionService
                     while (i < infix.Length && char.IsDigit(infix[i])) i++;
                 }
                 var num = infix[start..i];
-                if (!double.TryParse(num, NumberStyles.Float, Inv, out _))
+                if (!double.TryParse(num, NumberStyles.Float, Inv, out var value))
                     throw new FormatException($"Некорректное число «{num}».");
+                if (!double.IsFinite(value))
+                    throw new FormatException($"Число «{num}» выходит за допустимый диапазон.");
                 output.Add(num);
                 expectOperand = false;
             }
@@ -241,20 +249,41 @@ public static class ExpressionService
     {
         var sb = new StringBuilder(operands * 4);
         string[] ops = { "+", "-", "*" };
-        int depth = 0, placed = 0, opsLeft = operands - 1;
+        var values = new MyStack<double>();
+        int placed = 0, opsLeft = operands - 1;
         while (placed < operands || opsLeft > 0)
         {
-            bool canOp = depth >= 2 && opsLeft > 0;
+            bool canOp = values.Count >= 2 && opsLeft > 0;
             bool canNum = placed < operands;
             if (canNum && (!canOp || rnd.Next(2) == 0))
             {
-                sb.Append(rnd.Next(1, 10)).Append(' ');
-                placed++; depth++;
+                int value = rnd.Next(1, 10);
+                sb.Append(value).Append(' ');
+                values.Push(value);
+                placed++;
             }
             else
             {
-                sb.Append(ops[rnd.Next(ops.Length)]).Append(' ');
-                opsLeft--; depth--;
+                string op = ops[rnd.Next(ops.Length)];
+                double right = values.Pop();
+                double left = values.Pop();
+                double result = op switch
+                {
+                    "+" => left + right,
+                    "-" => left - right,
+                    _ => left * right
+                };
+
+                // Не включаем в замер выражения, которые калькулятор отклонит из-за переполнения.
+                if (!double.IsFinite(result))
+                {
+                    op = Math.Sign(left) == Math.Sign(right) ? "-" : "+";
+                    result = op == "-" ? left - right : left + right;
+                }
+
+                sb.Append(op).Append(' ');
+                values.Push(result);
+                opsLeft--;
             }
         }
         return sb.ToString().TrimEnd();

@@ -23,16 +23,13 @@ builder.RootComponents
 // BACKEND API
 // =============================================
 
-// Сейчас backend запускается здесь.
-// Позже адрес вынесем в конфигурацию.
+var apiAddress = builder.Configuration["Api:BaseUrl"];
+var host = new Uri(builder.HostEnvironment.BaseAddress);
+var apiBase = string.IsNullOrWhiteSpace(apiAddress)
+    ? new Uri(host.GetLeftPart(UriPartial.Authority) + "/")
+    : new Uri(apiAddress.Trim().TrimEnd('/') + "/", UriKind.Absolute);
 
-builder.Services.AddScoped(
-    _ => new HttpClient
-    {
-        BaseAddress =
-            new Uri(
-                "http://localhost:5225/")
-    });
+builder.Services.AddScoped(_ => new HttpClient { BaseAddress = apiBase });
 
 
 // =============================================
