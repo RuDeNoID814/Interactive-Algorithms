@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AlgoLab.Labs.Lab5.Graphs;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 
 namespace AlgoLab.Labs.Lab5;
@@ -30,6 +31,10 @@ public partial class MaxFlow
     private int EdgeTo { get; set; } = 2;
     private int Capacity { get; set; } = 1;
     private CancellationTokenSource? _playback;
+    private GraphPointer? _pointer;
+    private ElementReference _canvas;
+    private bool _placing;
+    private (int Id, GraphPoint Point)? _preview;
     private string Download
     {
         get
@@ -48,6 +53,21 @@ public partial class MaxFlow
             return "data:application/json;base64,"
                 + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()));
         }
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return Task.CompletedTask;
+        _pointer = new GraphPointer(
+            point => InvokeAsync(() => { PlaceVertex(point); StateHasChanged(); }),
+            (id, point) => InvokeAsync(() => { MoveVertex(id, point); StateHasChanged(); }),
+            (id, point) => InvokeAsync(() =>
+            {
+                _preview = point is { } position ? (id, position) : null;
+                StateHasChanged();
+            }));
+        return _pointer.ConnectAsync(JS, _canvas);
     }
 
     private void LoadExample() => ReplaceNetwork(FlowNetwork.Example());
@@ -120,6 +140,8 @@ public partial class MaxFlow
     private void ReplaceNetwork(FlowNetwork network)
     {
         Network = network;
+        _placing = false;
+        _preview = null;
         NewVertex();
         NewEdge();
         Reset();
@@ -133,7 +155,7 @@ public partial class MaxFlow
         for (var y = 85; y <= 325; y += 80)
         for (var x = 90; x <= 550; x += 90)
         {
-            if (Network.Vertices.Any(v => Math.Pow(v.X - x, 2) + Math.Pow(v.Y - y, 2) < 55 * 55)) continue;
+            if (!IsFree(new GraphPoint(x, y))) continue;
             VertexX = x;
             VertexY = y;
             return;
@@ -162,45 +184,96 @@ public partial class MaxFlow
 
     private void PickVertex(FlowVertex vertex)
     {
-        EdgeIndex = -1;
+        if (EdgeIndex >= 0)
+            NewEdge();
         VertexId = vertex.Id;
         VertexName = vertex.Name;
         VertexX = vertex.X;
         VertexY = vertex.Y;
     }
 
-    private void ApplyVertex()
+    private void TogglePlacement()
     {
-        var name = VertexName.Trim();
-        if (!GraphDocument.IsValidLabel(name)
-            || VertexX is < GraphDocument.Padding or > GraphDocument.Width - GraphDocument.Padding
-            || VertexY is < GraphDocument.Padding or > GraphDocument.Height - GraphDocument.Padding)
+        _placing = !_placing;
+        Error = "";
+    }
+
+    private void PlaceVertex(GraphPoint point)
+    {
+        if (!_placing)
+            return;
+
+        string name = VertexId == 0 && !string.IsNullOrWhiteSpace(VertexName) ? VertexName.Trim() : "";
+        if (name.Length == 0)
         {
-            Error = "Укажи название до 12 символов и координаты внутри схемы.";
+            int number = 1;
+            do
+            {
+                name = $"V{number++}";
+            } while (Network.Vertices.Any(v => v.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (SaveVertex(0, name, point))
+            _placing = false;
+    }
+
+    private void MoveVertex(int id, GraphPoint point)
+    {
+        _preview = null;
+        int index = Network.Vertices.FindIndex(vertex => vertex.Id == id);
+        if (index < 0)
+            return;
+        if (!IsFree(point, id))
+        {
+            Error = "Передвиньте вершину дальше от соседней.";
             return;
         }
-        if (Network.Vertices.Any(v => v.Id != VertexId && v.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+
+        var vertex = Network.Vertices[index] with { X = point.X, Y = point.Y };
+        Network.Vertices[index] = vertex;
+        PickVertex(vertex);
+        Error = "";
+    }
+
+    private bool IsFree(GraphPoint point, int except = 0) => Network.Vertices.All(v =>
+        v.Id == except || GraphDocument.DistanceSquared(v.X, v.Y, point) >= 55 * 55);
+
+    private void ApplyVertex() => SaveVertex(VertexId, VertexName.Trim(), new GraphPoint(VertexX, VertexY));
+
+    private bool SaveVertex(int id, string name, GraphPoint point)
+    {
+        if (!GraphDocument.IsValidLabel(name) || point != GraphDocument.ClampPoint(point.X, point.Y))
+        {
+            Error = "Укажите название до 12 символов и координаты внутри схемы.";
+            return false;
+        }
+        if (Network.Vertices.Any(v => v.Id != id && v.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             Error = "Вершина с таким названием уже есть.";
-            return;
+            return false;
         }
-        if (Network.Vertices.Any(v => v.Id != VertexId
-            && Math.Pow(v.X - VertexX, 2) + Math.Pow(v.Y - VertexY, 2) < 55 * 55))
+
+        int index = Network.Vertices.FindIndex(v => v.Id == id);
+        bool adding = index < 0;
+        if ((adding || new GraphPoint(Network.Vertices[index].X, Network.Vertices[index].Y) != point) && !IsFree(point, id))
         {
-            Error = "Сдвинь вершину, чтобы она не перекрывала соседнюю.";
-            return;
+            Error = "Передвиньте вершину дальше от соседней.";
+            return false;
         }
-        if (VertexId == 0 && Network.Vertices.Count >= 24)
+        if (adding && Network.Vertices.Count >= 24)
         {
             Error = "На схеме можно разместить до 24 вершин.";
-            return;
+            return false;
         }
-        var id = VertexId == 0 ? Enumerable.Range(1, 24).First(i => Network.Vertices.All(v => v.Id != i)) : VertexId;
-        var updated = new FlowVertex(id, name, VertexX, VertexY);
-        var index = Network.Vertices.FindIndex(v => v.Id == id);
-        if (index < 0) Network.Vertices.Add(updated);
-        else Network.Vertices[index] = updated;
-        if (Network.Vertices.Count <= 2)
+
+        int vertexId = adding ? Enumerable.Range(1, 24).First(i => Network.Vertices.All(v => v.Id != i)) : id;
+        var updated = new FlowVertex(vertexId, name, point.X, point.Y);
+        if (adding)
+            Network.Vertices.Add(updated);
+        else
+            Network.Vertices[index] = updated;
+
+        if (adding && Network.Vertices.Count <= 2)
         {
             Network.Source = Network.Vertices[0].Id;
             Network.Sink = Network.Vertices[^1].Id;
@@ -208,6 +281,7 @@ public partial class MaxFlow
         }
         Reset();
         PickVertex(updated);
+        return true;
     }
 
     private void DeleteVertex()
@@ -243,7 +317,8 @@ public partial class MaxFlow
 
     private void ApplyEdge()
     {
-        if (Network.Vertices.Count < 2 || EdgeFrom == EdgeTo || Capacity is < 0 or > 1_000_000)
+        if (EdgeFrom == EdgeTo || Capacity is < 0 or > 1_000_000
+            || !Network.Vertices.Any(v => v.Id == EdgeFrom) || !Network.Vertices.Any(v => v.Id == EdgeTo))
         {
             Error = "Выбери разные вершины и целую пропускную способность от 0 до 1 000 000.";
             return;
@@ -284,7 +359,7 @@ public partial class MaxFlow
             return false;
         }
         Error = "";
-        if (Steps.Count == 0) Steps = FordFulkerson.Trace(Network);
+        if (Steps.Count == 0) Steps = FordFulkerson.Trace(Network).ToList();
         return true;
     }
 
@@ -299,6 +374,8 @@ public partial class MaxFlow
             while (Index + 1 < Steps.Count)
             {
                 await Task.Delay(Delay, playback.Token);
+                if (!ReferenceEquals(_playback, playback))
+                    return;
                 Show(Index + 1);
                 await InvokeAsync(StateHasChanged);
             }
@@ -345,7 +422,12 @@ public partial class MaxFlow
         Error = "";
     }
 
-    public void Dispose() => Pause();
+    public async ValueTask DisposeAsync()
+    {
+        Pause();
+        if (_pointer is not null)
+            await _pointer.DisposeAsync();
+    }
 
     private static string N(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
@@ -370,8 +452,12 @@ public partial class MaxFlow
         return index == EdgeIndex ? "edge-selected" : "edge-dimmed";
     }
 
-    private (int X, int Y) DisplayPosition(FlowVertex vertex) =>
-        vertex.Id == VertexId ? (PreviewX, PreviewY) : (vertex.X, vertex.Y);
+    private (int X, int Y) DisplayPosition(FlowVertex vertex)
+    {
+        if (_preview is { } preview && vertex.Id == preview.Id)
+            return (preview.Point.X, preview.Point.Y);
+        return vertex.Id == VertexId ? (PreviewX, PreviewY) : (vertex.X, vertex.Y);
+    }
 
     private sealed record EdgeLine(double X1, double Y1, double X2, double Y2);
     private sealed record EdgeLabel(int EdgeIndex, double X, double Y, double Width, string Text,

@@ -1,3 +1,6 @@
+using AlgoLab.Labs.Lab3.Queue;
+using AlgoLab.Labs.Lab3.Stack;
+
 namespace AlgoLab.Labs.Lab5.Graphs;
 
 public enum TraversalKind
@@ -13,24 +16,17 @@ public static class GraphTraversal
 {
     public static IEnumerable<TraversalStep> Walk(GraphDocument graph, int start, TraversalKind kind)
     {
-        var labels = graph.Vertices.ToDictionary(vertex => vertex.Id, vertex => vertex.Label);
-        if (!labels.ContainsKey(start))
+        var topology = new GraphTopology(graph);
+        int root = topology.IndexOf(start);
+        if (root < 0)
             throw new ArgumentOutOfRangeException(nameof(start));
 
-        var vertexOrder = graph.Vertices.Select((vertex, index) => (vertex.Id, index))
-            .ToDictionary(item => item.Id, item => item.index);
-        var neighbors = graph.Vertices.ToDictionary(vertex => vertex.Id, _ => new List<Arc>());
-        foreach (var edge in graph.Edges)
-        {
-            neighbors[edge.From].Add(new Arc(edge.To, edge.Id));
-            if (!edge.Directed && edge.From != edge.To)
-                neighbors[edge.To].Add(new Arc(edge.From, edge.Id));
-        }
-        foreach (var arcs in neighbors.Values)
-            arcs.Sort((left, right) => vertexOrder[left.To].CompareTo(vertexOrder[right.To]));
+        var neighbors = topology.Adjacency();
+        var seen = new bool[topology.Count];
+        var order = new int[topology.Count];
+        int count = 0;
+        seen[root] = true;
 
-        var seen = new HashSet<int> { start };
-        var order = new List<int>();
         var steps = kind switch
         {
             TraversalKind.BreadthFirst => BreadthFirst(),
@@ -40,79 +36,91 @@ public static class GraphTraversal
         foreach (var step in steps)
             yield return step;
 
+        TraversalStep Step(string message, int? vertex, int? edge, int[] frontier, bool finished = false) =>
+            new(message, vertex is int index ? topology.Id(index) : null, edge, order[..count], frontier, finished);
+
         IEnumerable<TraversalStep> BreadthFirst()
         {
-            var queue = new Queue<int>();
-            queue.Enqueue(start);
-            yield return Step($"Добавляем стартовую вершину {labels[start]} в очередь.", start);
+            var queue = new LinkedQueue<int>();
+            queue.Enqueue(root);
+            yield return Step($"Добавляем стартовую вершину {topology.Label(root)} в очередь.", root, null, Snapshot());
 
-            while (queue.TryDequeue(out var vertex))
+            while (queue.TryDequeue(out int current))
             {
-                order.Add(vertex);
-                yield return Step($"Берём {labels[vertex]} из начала очереди и посещаем её.", vertex);
-                foreach (var arc in neighbors[vertex])
+                order[count++] = topology.Id(current);
+                yield return Step($"Берём {topology.Label(current)} из начала очереди и посещаем её.", current, null, Snapshot());
+                foreach (var arc in neighbors[current])
                 {
-                    if (seen.Add(arc.To))
+                    string transition = $"{topology.Label(current)} → {topology.Label(arc.To)}.";
+                    if (seen[arc.To])
                     {
-                        // Помечаем вершину при добавлении, чтобы очередь не содержала повторов.
-                        queue.Enqueue(arc.To);
-                        yield return Step($"{labels[vertex]} → {labels[arc.To]}. Добавляем нового соседа в конец очереди.", vertex, arc.Edge);
+                        yield return Step($"{transition} Сосед уже обнаружен, пропускаем.", current, arc.Edge.Id, Snapshot());
+                        continue;
                     }
-                    else
-                    {
-                        yield return Step($"{labels[vertex]} → {labels[arc.To]}. Сосед уже обнаружен, пропускаем.", vertex, arc.Edge);
-                    }
+
+                    seen[arc.To] = true;
+                    queue.Enqueue(arc.To);
+                    yield return Step($"{transition} Добавляем нового соседа в конец очереди.", current, arc.Edge.Id, Snapshot());
                 }
             }
 
-            yield return Step(FinishMessage("Очередь пуста."), finished: true);
+            yield return Step("Очередь пуста. Обход завершён.", null, null, [], finished: true);
 
-            TraversalStep Step(string message, int? vertex = null, int? edge = null, bool finished = false) =>
-                new(message, vertex, edge, order.ToArray(), queue.ToArray(), finished);
+            int[] Snapshot()
+            {
+                var frontier = new int[queue.Count];
+                int index = 0;
+                foreach (int vertex in queue)
+                    frontier[index++] = topology.Id(vertex);
+                return frontier;
+            }
         }
 
         IEnumerable<TraversalStep> DepthFirst()
         {
-            var stack = new Stack<Frame>();
-            stack.Push(new Frame(start, 0));
-            order.Add(start);
-            yield return Step($"Посещаем стартовую вершину {labels[start]} и кладём её в стек.", start);
+            var stack = new MyStack<Frame>();
+            stack.Push(new Frame(root, 0));
+            order[count++] = topology.Id(root);
+            yield return Step($"Кладём стартовую вершину {topology.Label(root)} в стек и посещаем её.", root, null, Snapshot());
 
-            while (stack.TryPop(out var frame))
+            while (!stack.IsEmpty())
             {
-                var vertex = frame.Vertex;
-                var arcs = neighbors[vertex];
-                if (frame.Next == arcs.Count)
+                var frame = stack.Pop();
+                var arcs = neighbors[frame.Vertex];
+                if (frame.Next == arcs.Length)
                 {
-                    yield return Step($"У {labels[vertex]} больше нет непроверенных соседей. Снимаем вершину со стека.", vertex);
+                    yield return Step($"У вершины {topology.Label(frame.Vertex)} нет непросмотренных соседей. Снимаем её со стека.",
+                        frame.Vertex, null, Snapshot());
                     continue;
                 }
 
-                // Сохраняем позицию в списке соседей, чтобы продолжить после возврата.
                 stack.Push(frame with { Next = frame.Next + 1 });
                 var arc = arcs[frame.Next];
-                if (seen.Add(arc.To))
+                string transition = $"{topology.Label(frame.Vertex)} → {topology.Label(arc.To)}.";
+                if (seen[arc.To])
                 {
-                    stack.Push(new Frame(arc.To, 0));
-                    order.Add(arc.To);
-                    yield return Step($"{labels[vertex]} → {labels[arc.To]}. Посещаем соседа и идём глубже.", arc.To, arc.Edge);
+                    yield return Step($"{transition} Сосед уже посещён, пропускаем.", frame.Vertex, arc.Edge.Id, Snapshot());
+                    continue;
                 }
-                else
-                {
-                    yield return Step($"{labels[vertex]} → {labels[arc.To]}. Сосед уже посещён, пропускаем.", vertex, arc.Edge);
-                }
+
+                seen[arc.To] = true;
+                stack.Push(new Frame(arc.To, 0));
+                order[count++] = topology.Id(arc.To);
+                yield return Step($"{transition} Кладём соседа в стек и посещаем его.", arc.To, arc.Edge.Id, Snapshot());
             }
 
-            yield return Step(FinishMessage("Стек пуст."), finished: true);
+            yield return Step("Стек пуст. Обход завершён.", null, null, [], finished: true);
 
-            TraversalStep Step(string message, int? vertex = null, int? edge = null, bool finished = false) =>
-                new(message, vertex, edge, order.ToArray(), stack.Reverse().Select(frame => frame.Vertex).ToArray(), finished);
+            int[] Snapshot()
+            {
+                var frontier = new int[stack.Count];
+                int index = frontier.Length;
+                foreach (var frame in stack.TopValues(frontier.Length))
+                    frontier[--index] = topology.Id(frame.Vertex);
+                return frontier;
+            }
         }
-
-        string FinishMessage(string message) =>
-            $"{message} Обход завершён. Посещено {order.Count} из {labels.Count} вершин.";
     }
 
-    private readonly record struct Arc(int To, int Edge);
     private readonly record struct Frame(int Vertex, int Next);
 }

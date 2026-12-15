@@ -1,6 +1,9 @@
 @using System.Globalization
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
-<svg class="graph-canvas" viewBox="0 0 @GraphDocument.Width @GraphDocument.Height"
+<svg @ref="_canvas" class="graph-canvas" data-graph-place="@(Placing ? "true" : null)" viewBox="0 0 @GraphDocument.Width @GraphDocument.Height"
      role="group" aria-label="Граф">
     <defs>
         <marker id="@_arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
@@ -20,13 +23,14 @@
            @onkeydown="e => OnKey(e, edge.Id, EdgeSelected)">
             <title>@Describe(edge)</title>
             <path class="edge-target" d="@line.Path" />
-            <path class="edge-path" d="@line.Path" marker-end="@(edge.Directed ? $"url(#{(active ? _activeArrow : _arrow)})" : null)" />
+            <path class="edge-path" d="@line.Path" marker-end="@(edge.Directed && !Undirected ? $"url(#{(active ? _activeArrow : _arrow)})" : null)" />
             <text class="edge-weight" x="@line.LabelX" y="@line.LabelY">@edge.Weight.ToString("G29")</text>
         </g>
     }
     @foreach (var vertex in Vertices)
     {
         <g @key="(true, vertex.Id)" class="graph-vertex @VertexState(vertex.Id)" transform="translate(@vertex.X @vertex.Y)"
+           data-graph-vertex="@vertex.Id" data-graph-x="@vertex.X" data-graph-y="@vertex.Y"
            role="button" tabindex="0" aria-label="@($"Вершина {vertex.Label}")" @onclick="() => VertexSelected.InvokeAsync(vertex.Id)"
            @onkeydown="e => OnKey(e, vertex.Id, VertexSelected)">
             <title>Вершина @vertex.Label</title>
@@ -51,6 +55,32 @@
     [Parameter] public GraphHighlight? Highlight { get; set; }
     [Parameter] public EventCallback<int> VertexSelected { get; set; }
     [Parameter] public EventCallback<int> EdgeSelected { get; set; }
+
+    [Parameter] public bool Undirected { get; set; }
+    [Parameter] public bool Placing { get; set; }
+    [Parameter] public EventCallback<GraphPoint> VertexPlaced { get; set; }
+    [Parameter] public EventCallback<(int Id, GraphPoint Point)> VertexMoved { get; set; }
+    [Parameter] public EventCallback<(int Id, GraphPoint? Point)> VertexPreview { get; set; }
+
+    private ElementReference _canvas;
+    private GraphPointer? _pointer;
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return Task.CompletedTask;
+        _pointer = new GraphPointer(
+            point => VertexPlaced.InvokeAsync(point),
+            (id, point) => VertexMoved.InvokeAsync((id, point)),
+            (id, point) => VertexPreview.InvokeAsync((id, point)));
+        return _pointer.ConnectAsync(JS, _canvas);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_pointer is not null)
+            await _pointer.DisposeAsync();
+    }
 
     private readonly string _arrow = $"graph-arrow-{Guid.NewGuid():N}";
     private readonly string _activeArrow = $"graph-arrow-{Guid.NewGuid():N}";
@@ -104,7 +134,7 @@
         Highlight is { } highlight && highlight.Notes.TryGetValue(id, out string? note) ? note : null;
 
     private string Describe(GraphEdge edge) =>
-        $"{_vertices[edge.From].Label} {(edge.Directed ? "→" : "↔")} {_vertices[edge.To].Label}, вес {edge.Weight:G29}";
+        $"{_vertices[edge.From].Label} {(edge.Directed && !Undirected ? "→" : "—")} {_vertices[edge.To].Label}, вес {edge.Weight:G29}";
 
     private static Task OnKey(KeyboardEventArgs args, int id, EventCallback<int> selected) =>
         args.Key is "Enter" or " " ? selected.InvokeAsync(id) : Task.CompletedTask;

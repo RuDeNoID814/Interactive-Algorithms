@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace AlgoLab.Labs.Lab5.Graphs;
 
+public readonly record struct GraphPoint(int X, int Y);
+
 public sealed record GraphVertex(int Id, string Label, int X, int Y);
 
 public sealed record GraphEdge(int Id, int From, int To, decimal Weight, bool Directed);
@@ -13,6 +15,17 @@ public sealed class GraphDocument
     public const int Width = 640;
     public const int Height = 400;
     public const int Padding = 36;
+
+    public static GraphPoint ClampPoint(int x, int y) => new(
+        Math.Clamp(x, Padding, Width - Padding),
+        Math.Clamp(y, Padding, Height - Padding));
+
+    public static int DistanceSquared(int x, int y, GraphPoint point)
+    {
+        int dx = x - point.X;
+        int dy = y - point.Y;
+        return dx * dx + dy * dy;
+    }
 
     [JsonRequired]
     public int Version { get; init; } = 1;
@@ -30,12 +43,18 @@ public sealed class GraphDocument
         var graph = await JsonSerializer.DeserializeAsync(stream, GraphFileContext.Default.GraphDocument)
             ?? throw new InvalidDataException("Файл не содержит граф.");
 
-        if (graph.Version != 1 || graph.Vertices is null || graph.Edges is null)
+        graph.Validate();
+        return graph;
+    }
+
+    internal void Validate()
+    {
+        if (Version != 1 || Vertices is null || Edges is null)
             throw new InvalidDataException("Ожидается граф версии 1 со списками вершин и рёбер.");
 
         var vertexIds = new HashSet<int>();
         var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var vertex in graph.Vertices)
+        foreach (var vertex in Vertices)
         {
             if (vertex is null || vertex.Id <= 0 || !vertexIds.Add(vertex.Id) ||
                 !IsValidLabel(vertex.Label) || !labels.Add(vertex.Label.Trim()) ||
@@ -46,7 +65,7 @@ public sealed class GraphDocument
 
         var edgeIds = new HashSet<int>();
         var arcs = new HashSet<(int From, int To)>();
-        foreach (var edge in graph.Edges)
+        foreach (var edge in Edges)
         {
             if (edge is null || edge.Id <= 0 || !edgeIds.Add(edge.Id) ||
                 !vertexIds.Contains(edge.From) || !vertexIds.Contains(edge.To) ||
@@ -54,8 +73,6 @@ public sealed class GraphDocument
                 (!edge.Directed && edge.From != edge.To && !arcs.Add((edge.To, edge.From))))
                 throw new InvalidDataException("Проверьте, что рёбра ссылаются на существующие вершины и не дублируют связи.");
         }
-
-        return graph;
     }
 
     public static bool IsValidLabel(string? label) =>

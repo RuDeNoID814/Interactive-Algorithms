@@ -2,61 +2,51 @@ using System.Globalization;
 
 namespace AlgoLab.Labs.Lab5.Graphs;
 
-/// <summary>Метка вершины: <c>null</c> означает «бесконечно далеко».</summary>
-public sealed record VertexDistance(int Vertex, decimal? Distance);
+public sealed record VertexDistance(int Vertex, GraphWeight? Distance);
 
-/// <summary>Один шаг алгоритма Дейкстры.</summary>
 public sealed record DijkstraStep(
     string Message,
     int? Current,
-    IReadOnlyList<VertexDistance> Distances,
+    VertexDistance[] Distances,
     int[] Settled,
     int? RelaxedVertex,
     int? RelaxedEdge,
     int[] Path,
+    int[] PathEdges,
     bool Finished = false);
 
-/// <summary>
-/// Алгоритм Дейкстры, разложенный на шаги. Вершина с минимальной меткой выбирается
-/// линейным перебором — без готовых очередей с приоритетом, чтобы был виден сам алгоритм.
-/// Работает только с неотрицательными весами: для отрицательных нужен Беллман — Форд.
-/// </summary>
 public static class DijkstraTraversal
 {
     public static IEnumerable<DijkstraStep> Walk(GraphDocument graph, int start, int target)
     {
-        var labels = graph.Vertices.ToDictionary(vertex => vertex.Id, vertex => vertex.Label);
-        if (!labels.ContainsKey(start))
-            throw new ArgumentOutOfRangeException(nameof(start), "Стартовая вершина отсутствует в графе.");
-        if (!labels.ContainsKey(target))
-            throw new ArgumentOutOfRangeException(nameof(target), "Конечная вершина отсутствует в графе.");
-        if (graph.Edges.Any(edge => edge.Weight < 0))
-            throw new InvalidOperationException("Дейкстра работает только с неотрицательными весами.");
+        var topology = new GraphTopology(graph);
+        int root = topology.IndexOf(start);
+        int finish = topology.IndexOf(target);
+        if (root < 0 || finish < 0)
+            throw new ArgumentException("Обе выбранные вершины должны быть в графе.");
 
-        var ids = graph.Vertices.Select(vertex => vertex.Id).ToArray();
-        var index = new Dictionary<int, int>(ids.Length);
-        for (int i = 0; i < ids.Length; i++)
-            index[ids[i]] = i;
+        foreach (var edge in graph.Edges)
+            if (edge.Weight < 0)
+                throw new InvalidOperationException("Дейкстра работает только с неотрицательными весами.");
 
-        var distance = new decimal?[ids.Length];
-        var previous = new int?[ids.Length];
-        var settled = new bool[ids.Length];
-        var order = new List<int>();
-        distance[index[start]] = 0;
-
-        yield return Step(
-            $"Стартовой вершине {labels[start]} ставим метку 0. Остальные вершины пока недостижимы (∞).",
-            null, null, null);
+        var neighbors = topology.Adjacency();
+        var distance = new GraphWeight?[topology.Count];
+        var previous = new int[topology.Count];
+        Array.Fill(previous, -1);
+        var previousEdge = new int[topology.Count];
+        var settled = new bool[topology.Count];
+        var order = new int[topology.Count];
+        int settledCount = 0;
+        distance[root] = default(GraphWeight);
+        yield return Step($"Стартовой вершине {topology.Label(root)} ставим метку 0. Остальные метки равны ∞.");
 
         while (true)
         {
             int current = -1;
-            decimal best = decimal.MaxValue;
-            for (int i = 0; i < ids.Length; i++)
+            GraphWeight best = default;
+            for (int i = 0; i < topology.Count; i++)
             {
-                if (settled[i] || distance[i] is not decimal value)
-                    continue;
-                if (value < best)
+                if (!settled[i] && distance[i] is { } value && (current < 0 || value.CompareTo(best) < 0))
                 {
                     best = value;
                     current = i;
@@ -67,85 +57,64 @@ public static class DijkstraTraversal
                 break;
 
             settled[current] = true;
-            order.Add(ids[current]);
-
-            yield return Step(
-                $"Выбираем среди необработанных вершину с минимальной меткой — {labels[ids[current]]} ({Format(best)}). "
-                + "Отмечаем её обработанной.",
-                ids[current], null, null);
-
-            if (ids[current] == target)
+            order[settledCount++] = topology.Id(current);
+            yield return Step($"Выбираем необработанную вершину {topology.Label(current)} с наименьшей меткой {best}.", current);
+            if (current == finish)
                 break;
 
-            foreach (var edge in graph.Edges)
+            foreach (var arc in neighbors[current])
             {
-                int neighbor;
-                if (edge.From == ids[current])
-                    neighbor = edge.To;
-                else if (!edge.Directed && edge.To == ids[current])
-                    neighbor = edge.From;
-                else
+                if (settled[arc.To])
                     continue;
 
-                int targetIndex = index[neighbor];
-                if (settled[targetIndex])
-                    continue;
-
-                decimal candidate = best + edge.Weight;
-                if (distance[targetIndex] is decimal known && candidate >= known)
+                GraphWeight candidate = best + arc.Edge.Weight;
+                string edgeWeight = arc.Edge.Weight.ToString("G29", CultureInfo.InvariantCulture);
+                string calculation = $"{topology.Label(current)} → {topology.Label(arc.To)}. {best} + {edgeWeight} = {candidate}.";
+                if (distance[arc.To] is { } known && candidate.CompareTo(known) >= 0)
                 {
-                    yield return Step(
-                        $"{labels[ids[current]]} → {labels[neighbor]}: {Format(best)} + {Format(edge.Weight)} = {Format(candidate)}, "
-                        + $"а метка уже {Format(known)} — оставляем без изменений.",
-                        ids[current], neighbor, edge.Id);
+                    yield return Step($"{calculation} Сохраняем прежнюю метку {known}.", current, arc.To, arc.Edge.Id);
                     continue;
                 }
 
-                string before = distance[targetIndex] is decimal old ? Format(old) : "∞";
-                distance[targetIndex] = candidate;
-                previous[targetIndex] = ids[current];
-                yield return Step(
-                    $"{labels[ids[current]]} → {labels[neighbor]}: {Format(best)} + {Format(edge.Weight)} = {Format(candidate)} "
-                    + $"меньше {before}. Обновляем метку {labels[neighbor]} = {Format(candidate)}.",
-                    ids[current], neighbor, edge.Id);
+                distance[arc.To] = candidate;
+                previous[arc.To] = current;
+                previousEdge[arc.To] = arc.Edge.Id;
+                yield return Step($"{calculation} Обновляем метку вершины {topology.Label(arc.To)}.", current, arc.To, arc.Edge.Id);
             }
         }
 
-        if (distance[index[target]] is not decimal total)
+        if (distance[finish] is not { } total)
         {
-            yield return Step(
-                $"Вершина {labels[target]} недостижима из {labels[start]} — пути нет.",
-                null, null, null, [], Finished: true);
+            yield return Step($"Вершина {topology.Label(finish)} недостижима из {topology.Label(root)}.", finished: true);
             yield break;
         }
 
-        var path = new List<int>();
-        int? cursor = target;
-        while (cursor is int id)
+        int length = 1;
+        for (int vertex = finish; previous[vertex] >= 0; vertex = previous[vertex])
+            length++;
+        var path = new int[length];
+        var pathEdges = new int[length - 1];
+        var labels = new string[length];
+        int cursor = finish;
+        for (int i = length - 1; i >= 0; i--)
         {
-            path.Add(id);
-            cursor = previous[index[id]];
+            path[i] = topology.Id(cursor);
+            labels[i] = topology.Label(cursor);
+            if (i > 0)
+                pathEdges[i - 1] = previousEdge[cursor];
+            cursor = previous[cursor];
         }
-        path.Reverse();
+        yield return Step($"Кратчайший путь {string.Join(" → ", labels)}. Длина пути {total}.", path: path,
+            pathEdges: pathEdges, finished: true);
 
-        yield return Step(
-            $"Кратчайший путь {labels[start]} → {labels[target]}: {string.Join(" → ", path.Select(id => labels[id]))}. "
-            + $"Длина пути {Format(total)}.",
-            null, null, null, path.ToArray(), Finished: true);
-
-        DijkstraStep Step(
-            string message, int? current, int? relaxed, int? edge,
-            int[]? path = null, bool Finished = false) =>
-            new(message, current, Distances(), order.ToArray(), relaxed, edge, path ?? [], Finished);
-
-        IReadOnlyList<VertexDistance> Distances()
+        DijkstraStep Step(string message, int? vertex = null, int? relaxed = null, int? edge = null,
+            int[]? path = null, int[]? pathEdges = null, bool finished = false)
         {
-            var rows = new VertexDistance[ids.Length];
-            for (int i = 0; i < ids.Length; i++)
-                rows[i] = new VertexDistance(ids[i], distance[i]);
-            return rows;
+            var rows = new VertexDistance[topology.Count];
+            for (int i = 0; i < rows.Length; i++)
+                rows[i] = new VertexDistance(topology.Id(i), distance[i]);
+            return new(message, vertex is int from ? topology.Id(from) : null, rows, order[..settledCount],
+                relaxed is int to ? topology.Id(to) : null, edge, path ?? [], pathEdges ?? [], finished);
         }
     }
-
-    private static string Format(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 }

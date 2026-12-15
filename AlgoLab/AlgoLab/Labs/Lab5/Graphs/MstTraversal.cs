@@ -2,7 +2,6 @@ using System.Globalization;
 
 namespace AlgoLab.Labs.Lab5.Graphs;
 
-/// <summary>Один шаг построения минимального остовного дерева.</summary>
 public sealed record MstStep(
     string Message,
     int[] TreeVertices,
@@ -10,107 +9,120 @@ public sealed record MstStep(
     int[] CandidateEdges,
     int? AddedVertex,
     int? AddedEdge,
-    decimal TotalWeight,
-    bool Finished = false);
+    GraphWeight TotalWeight,
+    bool Finished = false,
+    bool Complete = false);
 
-/// <summary>
-/// Алгоритм Прима, разложенный на шаги для пошаговой демонстрации.
-/// Дерево растёт из одной вершины: на каждом шаге берётся минимальное ребро,
-/// соединяющее построенную часть с новой вершиной. Рёбра рассматриваются как
-/// неориентированные — остовное дерево определено только для неориентированного графа.
-/// </summary>
 public static class MstTraversal
 {
     public static IEnumerable<MstStep> Walk(GraphDocument graph, int start)
     {
-        var labels = graph.Vertices.ToDictionary(vertex => vertex.Id, vertex => vertex.Label);
-        if (!labels.ContainsKey(start))
-            throw new ArgumentOutOfRangeException(nameof(start), "Стартовая вершина отсутствует в графе.");
+        var search = new PrimSearch(graph, start);
+        var candidates = new int[graph.Edges.Count];
+        int candidateCount = search.FindCandidates(candidates, out int best);
+        yield return Step($"Начинаем с вершины {search.Topology.Label(search.Start)}. В остове 1 вершина из {search.Topology.Count}.");
 
-        var tree = new List<int> { start };
-        var treeEdges = new List<int>();
-        var candidates = Candidates(graph.Edges, tree);
-        decimal total = 0;
-
-        yield return new MstStep(
-            $"Начинаем с вершины {labels[start]}. В остове 1 вершина из {graph.Vertices.Count}. "
-            + $"Кандидаты — рёбра из остова наружу: {Describe(candidates, graph, labels)}.",
-            tree.ToArray(), [], candidates, null, null, total);
-
-        while (tree.Count < graph.Vertices.Count)
+        while (search.VertexCount < search.Topology.Count && best >= 0)
         {
-            // Линейный поиск минимума: так же, как на лекции — перебираем всех кандидатов.
-            GraphEdge? best = null;
-            foreach (int id in candidates)
+            var edge = graph.Edges[best];
+            int added = search.Add(best);
+            candidateCount = search.FindCandidates(candidates, out best);
+            yield return Step(
+                $"Выбираем ребро {search.Topology.Label(search.Topology.IndexOf(edge.From))}—{search.Topology.Label(search.Topology.IndexOf(edge.To))} " +
+                $"весом {edge.Weight.ToString("G29", CultureInfo.InvariantCulture)}. Добавляем вершину {search.Topology.Label(added)}. " +
+                $"Суммарный вес {search.TotalWeight}.", search.Topology.Id(added), edge.Id);
+        }
+
+        bool complete = search.VertexCount == search.Topology.Count;
+        string message = complete
+            ? $"Остовное дерево построено. Рёбер {search.VertexCount - 1}, суммарный вес {search.TotalWeight}."
+            : $"Вершин в построенной части {search.VertexCount} из {search.Topology.Count}. Граф несвязный, остова нет.";
+        yield return Step(message, finished: true, complete: complete);
+
+        MstStep Step(string description, int? vertex = null, int? edge = null, bool finished = false, bool complete = false) =>
+            new(description, search.TreeVertices[..search.VertexCount], search.TreeEdges[..(search.VertexCount - 1)],
+                candidates[..candidateCount], vertex, edge, search.TotalWeight, finished, complete);
+    }
+
+    internal static GraphWeight? MinimumWeight(GraphDocument graph, int start)
+    {
+        var search = new PrimSearch(graph, start);
+        while (search.VertexCount < search.Topology.Count)
+        {
+            search.FindCandidates(Span<int>.Empty, out int best);
+            if (best < 0)
+                return null;
+            search.Add(best);
+        }
+        return search.TotalWeight;
+    }
+
+    // Прим использует неориентированную проекцию графа. Обе стороны ребра равноправны.
+    private sealed class PrimSearch
+    {
+        private readonly IReadOnlyList<GraphEdge> _edges;
+        private readonly bool[] _included;
+        private readonly int[] _from;
+        private readonly int[] _to;
+
+        public PrimSearch(GraphDocument graph, int start)
+        {
+            Topology = new GraphTopology(graph);
+            Start = Topology.IndexOf(start);
+            if (Start < 0)
+                throw new ArgumentOutOfRangeException(nameof(start), "Стартовая вершина отсутствует в графе.");
+
+            _edges = graph.Edges;
+            _from = new int[_edges.Count];
+            _to = new int[_edges.Count];
+            for (int i = 0; i < _edges.Count; i++)
             {
-                var edge = graph.Edges.First(candidate => candidate.Id == id);
-                if (best is null || edge.Weight < best.Weight || (edge.Weight == best.Weight && edge.Id < best.Id))
-                    best = edge;
+                _from[i] = Topology.IndexOf(_edges[i].From);
+                _to[i] = Topology.IndexOf(_edges[i].To);
             }
 
-            if (best is null)
+            _included = new bool[Topology.Count];
+            _included[Start] = true;
+            TreeVertices = new int[Topology.Count];
+            TreeVertices[0] = start;
+            TreeEdges = new int[Topology.Count - 1];
+        }
+
+        public GraphTopology Topology { get; }
+        public int Start { get; }
+        public int[] TreeVertices { get; }
+        public int[] TreeEdges { get; }
+        public int VertexCount { get; private set; } = 1;
+        public GraphWeight TotalWeight { get; private set; }
+
+        public int FindCandidates(Span<int> candidates, out int best)
+        {
+            best = -1;
+            int count = 0;
+            for (int i = 0; i < _edges.Count; i++)
             {
-                int left = graph.Vertices.Count - tree.Count;
-                yield return new MstStep(
-                    $"Свободных вершин осталось {left}, но рёбер из остова к ним нет. "
-                    + "Граф несвязный — остовного дерева не существует.",
-                    tree.ToArray(), treeEdges.ToArray(), [], null, null, total, Finished: true);
-                yield break;
+                if (_included[_from[i]] == _included[_to[i]])
+                    continue;
+
+                var edge = _edges[i];
+                if (!candidates.IsEmpty)
+                    candidates[count++] = edge.Id;
+                if (best < 0 || edge.Weight < _edges[best].Weight ||
+                    (edge.Weight == _edges[best].Weight && edge.Id < _edges[best].Id))
+                    best = i;
             }
-
-            int outside = tree.Contains(best.From) ? best.To : best.From;
-            tree.Add(outside);
-            treeEdges.Add(best.Id);
-            total += best.Weight;
-
-            candidates = Candidates(graph.Edges, tree);
-            yield return new MstStep(
-                $"Минимальное ребро среди кандидатов — {labels[best.From]}—{labels[best.To]} весом {Format(best.Weight)}. "
-                + $"Добавляем вершину {labels[outside]}. Вершин в остове: {tree.Count} из {graph.Vertices.Count}, "
-                + $"суммарный вес: {Format(total)}.",
-                tree.ToArray(), treeEdges.ToArray(), candidates, outside, best.Id, total);
+            return count;
         }
 
-        yield return new MstStep(
-            $"Остовное дерево построено: {treeEdges.Count} рёбер, суммарный вес {Format(total)}.",
-            tree.ToArray(), treeEdges.ToArray(), [], null, null, total, Finished: true);
-    }
-
-    /// <summary>Рёбра, у которых один конец в остове, а другой — ещё нет.</summary>
-    private static int[] Candidates(IReadOnlyList<GraphEdge> edges, List<int> tree)
-    {
-        var inTree = tree.ToHashSet();
-        var result = new List<int>();
-        foreach (var edge in edges)
+        public int Add(int edgeIndex)
         {
-            if (inTree.Contains(edge.From) != inTree.Contains(edge.To))
-                result.Add(edge.Id);
+            int added = _included[_from[edgeIndex]] ? _to[edgeIndex] : _from[edgeIndex];
+            _included[added] = true;
+            var edge = _edges[edgeIndex];
+            TreeEdges[VertexCount - 1] = edge.Id;
+            TreeVertices[VertexCount++] = Topology.Id(added);
+            TotalWeight += edge.Weight;
+            return added;
         }
-
-        // Порядок как при выборе: сначала меньший вес, при равенстве — меньший номер ребра.
-        result.Sort((left, right) =>
-        {
-            var a = edges.First(edge => edge.Id == left);
-            var b = edges.First(edge => edge.Id == right);
-            int byWeight = a.Weight.CompareTo(b.Weight);
-            return byWeight != 0 ? byWeight : a.Id.CompareTo(b.Id);
-        });
-        return result.ToArray();
     }
-
-    private static string Describe(int[] candidates, GraphDocument graph, Dictionary<int, string> labels)
-    {
-        if (candidates.Length == 0)
-            return "кандидатов нет";
-
-        var parts = new List<string>(candidates.Length);
-        foreach (int id in candidates)
-        {
-            var edge = graph.Edges.First(candidate => candidate.Id == id);
-            parts.Add($"{labels[edge.From]}—{labels[edge.To]} ({Format(edge.Weight)})");
-        }
-        return string.Join(", ", parts);
-    }
-
-    private static string Format(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 }

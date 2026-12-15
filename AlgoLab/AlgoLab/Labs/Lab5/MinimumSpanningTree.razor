@@ -1,0 +1,171 @@
+@page "/lab5/mst"
+@using System.Globalization
+@using System.Text.Json
+@using AlgoLab.Labs.Lab5.Graphs
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Минимальное остовное дерево · ЛР5</PageTitle>
+
+<GraphEditor Title="Минимальное остовное дерево" Graph="_graph" GraphChanged="SetGraph"
+             Highlight="Highlight" Undirected="@(_playback.Current is not null)">
+    <section class="graph-panel algorithm-panel mst-panel" id="mst">
+        <h2>Алгоритм Прима</h2>
+        <p>Прим добавляет самое лёгкое ребро из остова к новой вершине. При расчёте направления рёбер игнорируются.</p>
+        <div class="lab-actions traversal-controls">
+            <label class="field">Стартовая вершина
+                <select class="form-select form-select-sm" @bind="_startId" @bind:after="Reset">
+                    @foreach (var vertex in _graph.Vertices)
+                    {
+                        <option value="@vertex.Id">@vertex.Label</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="btn btn-primary" @onclick="Build" disabled="@(_startId == 0)">Построить остов</button>
+            <label class="file-label">Загрузить остов
+                <InputFile OnChange="LoadAsync" accept=".json,application/json" />
+            </label>
+        </div>
+
+        @if (_notice is not null)
+        {
+            <p class="@(_error ? "alert alert-warning" : "alert alert-success")" role="status">@_notice</p>
+        }
+        @if (_playback.Current is { } step)
+        {
+            <div class="traversal-state">
+                @if (_playback.Count > 1)
+                {
+                    <GraphPlaybackControls Playback="_playback" StepChanged="StateHasChanged" />
+                }
+                <p class="step-message" aria-live="polite">@step.Message</p>
+                <dl class="traverse-data">
+                    <div><dt>Вершин в остове</dt><dd>@step.TreeVertices.Length из @_graph.Vertices.Count</dd></div>
+                    <div><dt>Рёбер в остове</dt><dd>@step.TreeEdges.Length</dd></div>
+                    <div><dt>Суммарный вес</dt><dd>@step.TotalWeight</dd></div>
+                    <div><dt>Кандидаты</dt><dd>@FormatEdges(step.CandidateEdges)</dd></div>
+                </dl>
+                <div class="lab-actions">
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="SaveAsync" disabled="@(!step.Complete)">
+                        Сохранить остов в JSON
+                    </button>
+                </div>
+                <div class="graph-legend">
+                    <span class="legend-active">Текущий шаг</span>
+                    <span class="legend-tree">В остове</span>
+                    <span class="legend-frontier">Кандидат</span>
+                </div>
+            </div>
+        }
+    </section>
+</GraphEditor>
+
+@code {
+    private GraphDocument _graph = GraphDocument.Example();
+    private readonly GraphPlayback<MstStep> _playback = new();
+    private int _startId;
+    private string? _notice;
+    private bool _error;
+
+    private GraphHighlight? Highlight => _playback.Current is { } step ? new GraphHighlight
+    {
+        Active = step.AddedVertex is int added ? [added] : [],
+        ActiveEdge = step.AddedEdge,
+        TreeVertices = step.TreeVertices,
+        TreeEdges = step.TreeEdges,
+        CandidateEdges = step.CandidateEdges
+    } : null;
+
+    protected override void OnInitialized() => _startId = _graph.Vertices[0].Id;
+
+    private void SetGraph(GraphDocument graph)
+    {
+        if (!GraphEditorState.SameAlgorithmInput(_graph, graph))
+            Reset();
+        _graph = graph;
+        _startId = GraphEditorState.ExistingVertex(graph, _startId);
+    }
+
+    private void Build()
+    {
+        Reset();
+        _playback.Set(MstTraversal.Walk(_graph, _startId));
+    }
+
+    private void Reset()
+    {
+        _playback.Clear();
+        _notice = null;
+        _error = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_playback.Current is not { Complete: true } step)
+            return;
+
+        try
+        {
+            var document = new MstDocument
+            {
+                Graph = _graph,
+                TreeEdges = step.TreeEdges,
+                TotalWeight = step.TotalWeight,
+                StartVertex = _startId
+            };
+            await JS.InvokeVoidAsync("algoLabSortDemo.downloadTextFile", "mst.json", document.ToJson());
+            _error = false;
+            _notice = "Остов сохранён в файл mst.json.";
+        }
+        catch (JSException)
+        {
+            ShowError("Браузер не смог скачать файл остова.");
+        }
+    }
+
+    private async Task LoadAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            await using var stream = args.File.OpenReadStream(1024 * 1024);
+            var document = await MstDocument.ReadAsync(stream);
+            _graph = document.Graph;
+            _startId = document.StartVertex;
+            _playback.Set([new MstStep(
+                $"Загружено минимальное остовное дерево. Суммарный вес {document.TotalWeight}.",
+                _graph.Vertices.Select(vertex => vertex.Id).ToArray(),
+                document.TreeEdges, [], null, null, document.TotalWeight, Finished: true, Complete: true)]);
+            _error = false;
+            _notice = $"Загружены граф и остов из файла «{args.File.Name}».";
+        }
+        catch (JsonException)
+        {
+            ShowError("Не удалось прочитать JSON остовного дерева.");
+        }
+        catch (InvalidDataException error)
+        {
+            ShowError(error.Message);
+        }
+        catch (IOException error)
+        {
+            ShowError(error.Message);
+        }
+    }
+
+    private void ShowError(string message)
+    {
+        _notice = message;
+        _error = true;
+    }
+
+    private string FormatEdges(int[] ids) => ids.Length == 0 ? "—" :
+        string.Join(", ", ids.Select(id =>
+        {
+            var edge = _graph.Edges.First(e => e.Id == id);
+            string from = _graph.Vertices.First(v => v.Id == edge.From).Label;
+            string to = _graph.Vertices.First(v => v.Id == edge.To).Label;
+            return $"{from}—{to} ({edge.Weight.ToString("G29", CultureInfo.InvariantCulture)})";
+        }));
+
+    public void Dispose() => _playback.Dispose();
+}

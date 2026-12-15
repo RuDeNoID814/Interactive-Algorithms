@@ -63,3 +63,9 @@
     .flow-page:not(:has(> .alert)) { grid-template-areas: "heading" "canvas" "playback" "editor"; }
 }
 .flow-empty { margin: 0; padding: .5rem; text-align: center; color: var(--ink-soft); }
+
+.flow-canvas { touch-action: none; user-select: none; }
+.flow-canvas[data-graph-place] { cursor: crosshair; }
+.flow-vertex:not(.vertex-preview) { cursor: grab; }
+.flow-canvas[data-graph-dragging],
+.flow-canvas[data-graph-dragging] .flow-vertex { cursor: grabbing; }

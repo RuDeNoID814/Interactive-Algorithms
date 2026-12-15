@@ -1,0 +1,135 @@
+@page "/lab5/shortest-path"
+@using AlgoLab.Labs.Lab5.Graphs
+@implements IDisposable
+
+<PageTitle>Кратчайший путь · ЛР5</PageTitle>
+
+<GraphEditor Title="Кратчайший путь" Graph="_graph" GraphChanged="SetGraph" Highlight="Highlight">
+    <section class="graph-panel algorithm-panel path-panel" id="shortest-path">
+        <h2>Алгоритм Дейкстры</h2>
+        <p>Выберите вершины маршрута. Дейкстра учитывает направления рёбер и работает с неотрицательными весами.</p>
+        <div class="lab-actions traversal-controls">
+            <label class="field">Стартовая вершина
+                <select class="form-select form-select-sm" @bind="_startId" @bind:after="Reset">
+                    @foreach (var vertex in _graph.Vertices)
+                    {
+                        <option value="@vertex.Id">@vertex.Label</option>
+                    }
+                </select>
+            </label>
+            <label class="field">Конечная вершина
+                <select class="form-select form-select-sm" @bind="_targetId" @bind:after="Reset">
+                    @foreach (var vertex in _graph.Vertices)
+                    {
+                        <option value="@vertex.Id">@vertex.Label</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="btn btn-primary" @onclick="Find" disabled="@(_startId == 0)">Найти путь</button>
+        </div>
+
+        @if (_error is not null)
+        {
+            <p class="alert alert-warning" role="status">@_error</p>
+        }
+        @if (_playback.Current is { } step)
+        {
+            <div class="traversal-state">
+                <GraphPlaybackControls Playback="_playback" StepChanged="StateHasChanged" />
+                <p class="step-message" aria-live="polite">@step.Message</p>
+                <div class="distance-scroll">
+                    <table class="matrix distance-table" aria-label="Метки вершин">
+                        <thead>
+                            <tr>
+                                <th scope="col">Вершина</th>
+                                <th scope="col">Метка</th>
+                                <th scope="col">Состояние</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in step.Distances)
+                            {
+                                bool settled = step.Settled.Contains(row.Vertex);
+                                <tr class="@(settled ? "is-settled" : row.Distance is null ? "is-unreached" : "")">
+                                    <th scope="row">@Label(row.Vertex)</th>
+                                    <td>@(row.Distance?.ToString() ?? "∞")</td>
+                                    <td>@(settled ? "обработана" : row.Distance is null ? "не достигнута" : "достигнута")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (step.Path.Length > 0)
+                {
+                    <p class="path-result">Путь <strong>@string.Join(" → ", step.Path.Select(Label))</strong></p>
+                }
+                <div class="graph-legend">
+                    <span class="legend-active">Текущая вершина</span>
+                    <span class="legend-frontier">Достигнута</span>
+                    <span class="legend-visited">Обработана</span>
+                    <span class="legend-path">Кратчайший путь</span>
+                </div>
+            </div>
+        }
+    </section>
+</GraphEditor>
+
+@code {
+    private GraphDocument _graph = GraphDocument.Example();
+    private readonly GraphPlayback<DijkstraStep> _playback = new();
+    private int _startId;
+    private int _targetId;
+    private string? _error;
+
+    private GraphHighlight? Highlight => _playback.Current is { } step ? new GraphHighlight
+    {
+        Active = step.Current is int vertex ? [vertex] : [],
+        ActiveEdge = step.RelaxedEdge,
+        Settled = step.Settled,
+        Frontier = step.Distances.Where(row => row.Distance is not null && !step.Settled.Contains(row.Vertex))
+            .Select(row => row.Vertex).ToArray(),
+        PathEdges = step.PathEdges,
+        Notes = step.Distances.ToDictionary(row => row.Vertex, row => row.Distance?.ToString() ?? "∞")
+    } : null;
+
+    protected override void OnInitialized()
+    {
+        _startId = _graph.Vertices[0].Id;
+        _targetId = _graph.Vertices[1].Id;
+    }
+
+    private void SetGraph(GraphDocument graph)
+    {
+        if (!GraphEditorState.SameAlgorithmInput(_graph, graph))
+            Reset();
+        _graph = graph;
+        _startId = GraphEditorState.ExistingVertex(graph, _startId);
+        if (!graph.Vertices.Any(v => v.Id == _targetId))
+            _targetId = GraphEditorState.ExistingVertex(graph, 0, except: _startId);
+        if (_targetId == 0)
+            _targetId = _startId;
+    }
+
+    private void Find()
+    {
+        Reset();
+        try
+        {
+            _playback.Set(DijkstraTraversal.Walk(_graph, _startId, _targetId));
+        }
+        catch (InvalidOperationException error)
+        {
+            _error = error.Message;
+        }
+    }
+
+    private void Reset()
+    {
+        _playback.Clear();
+        _error = null;
+    }
+
+    private string Label(int id) => _graph.Vertices.First(vertex => vertex.Id == id).Label;
+
+    public void Dispose() => _playback.Dispose();
+}

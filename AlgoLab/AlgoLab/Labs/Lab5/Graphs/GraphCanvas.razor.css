@@ -39,3 +39,9 @@
     stroke: #fff;
     stroke-width: 3px;
 }
+
+.graph-canvas { touch-action: none; user-select: none; }
+.graph-canvas[data-graph-place] { cursor: crosshair; }
+.graph-vertex { cursor: grab; }
+.graph-canvas[data-graph-dragging],
+.graph-canvas[data-graph-dragging] .graph-vertex { cursor: grabbing; }

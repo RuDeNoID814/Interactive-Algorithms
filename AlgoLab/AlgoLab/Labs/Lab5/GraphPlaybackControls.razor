@@ -1,0 +1,39 @@
+@typeparam TStep where TStep : class
+
+<div class="lab-actions">
+    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="PreviousAsync" disabled="@(Playback.Index == 0)">Назад</button>
+    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="NextAsync" disabled="@Playback.AtEnd">Следующий шаг</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ToggleAsync" disabled="@Playback.AtEnd">
+        @(Playback.Playing ? "Пауза" : "Автопоказ")
+    </button>
+    <label class="delay-field">Задержка @Playback.Delay мс
+        <input type="range" min="200" max="1500" step="100" @bind="Playback.Delay" @bind:event="oninput" />
+    </label>
+    <span class="step-number">Шаг @(Playback.Index + 1) из @Playback.Count</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public GraphPlayback<TStep> Playback { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback StepChanged { get; set; }
+
+    private Task PreviousAsync()
+    {
+        Playback.Previous();
+        return StepChanged.InvokeAsync();
+    }
+
+    private Task NextAsync()
+    {
+        Playback.Next();
+        return StepChanged.InvokeAsync();
+    }
+
+    private async Task ToggleAsync()
+    {
+        // Отображаем кнопку паузы сразу и обновляем холст на каждом шаге.
+        var playback = Playback.ToggleAsync(() => StepChanged.InvokeAsync());
+        await StepChanged.InvokeAsync();
+        await playback;
+        await StepChanged.InvokeAsync();
+    }
+}
