@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace AlgoLab.Labs.Lab5.Graphs;
 
+public readonly record struct GraphPoint(int X, int Y);
+
 public sealed record GraphVertex(int Id, string Label, int X, int Y);
 
 public sealed record GraphEdge(int Id, int From, int To, decimal Weight, bool Directed);
@@ -13,6 +15,17 @@ public sealed class GraphDocument
     public const int Width = 640;
     public const int Height = 400;
     public const int Padding = 36;
+
+    public static GraphPoint ClampPoint(int x, int y) => new(
+        Math.Clamp(x, Padding, Width - Padding),
+        Math.Clamp(y, Padding, Height - Padding));
+
+    public static int DistanceSquared(int x, int y, GraphPoint point)
+    {
+        int dx = x - point.X;
+        int dy = y - point.Y;
+        return dx * dx + dy * dy;
+    }
 
     [JsonRequired]
     public int Version { get; init; } = 1;
@@ -60,7 +73,6 @@ public sealed class GraphDocument
                 (!edge.Directed && edge.From != edge.To && !arcs.Add((edge.To, edge.From))))
                 throw new InvalidDataException("Проверьте, что рёбра ссылаются на существующие вершины и не дублируют связи.");
         }
-
     }
 
     public static bool IsValidLabel(string? label) =>
@@ -69,6 +81,16 @@ public sealed class GraphDocument
     public static bool Conflicts(GraphEdge first, GraphEdge second) =>
         first.From == second.From && first.To == second.To ||
         (!first.Directed || !second.Directed) && first.From == second.To && first.To == second.From;
+
+    public static GraphDocument UndirectedExample()
+    {
+        var example = Example();
+        return new GraphDocument
+        {
+            Vertices = example.Vertices,
+            Edges = example.Edges.Select(edge => edge with { Directed = false }).ToArray()
+        };
+    }
 
     public static GraphDocument Example() => new()
     {

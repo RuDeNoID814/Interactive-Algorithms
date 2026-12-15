@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../AlgoLab/AlgoLab/Labs/Lab5/Graphs/*.cs" Link="Graphs/%(Filename)%(Extension)" />
+    <Compile Include="../../AlgoLab/AlgoLab/Labs/Lab5/Graphs/*.cs" Exclude="../../AlgoLab/AlgoLab/Labs/Lab5/Graphs/GraphPointer.cs" Link="Graphs/%(Filename)%(Extension)" />
+    <Compile Include="../../AlgoLab/AlgoLab/Labs/Lab3/Queue/LinkedQueue.cs" Link="LinkedQueue.cs" />
+    <Compile Include="../../AlgoLab/AlgoLab/Labs/Lab3/Stack/MyStack.cs" Link="MyStack.cs" />
     <Compile Include="../../AlgoLab/AlgoLab/Labs/Lab5/FlowNetwork.cs" Link="FlowNetwork.cs" />
   </ItemGroup>
 </Project>

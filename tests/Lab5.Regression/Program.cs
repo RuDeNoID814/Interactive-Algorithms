@@ -73,11 +73,30 @@ await Check("Dijkstra handles unreachable and identical endpoints", () => {
     Require(DijkstraTraversal.Walk(g,1,1).Last().Path.SequenceEqual(new[]{1}),"zero path missing");
     return Task.CompletedTask;
 });
-await Check("Dijkstra reports unrepresentable path length", () => {
-    var g=new GraphDocument{Vertices=Triangle().Vertices,Edges=[new(1,1,2,decimal.MaxValue,true),new(2,2,3,1,true)]};
-    try { DijkstraTraversal.Walk(g,1,3).ToArray(); }
-    catch(InvalidOperationException) { return Task.CompletedTask; }
-    throw new Exception("oversized path not reported");
+await Check("Prim uses explicit undirected projection", () => {
+    var graph = new GraphDocument
+    {
+        Vertices = Triangle().Vertices,
+        Edges = [new(1, 2, 1, 1, true), new(2, 2, 3, 2, false)]
+    };
+    Require(MstTraversal.Walk(graph, 1, ignoreDirections: true).Last().TotalWeight == 3, "wrong projection weight");
+    return Task.CompletedTask;
+});
+await Check("Dijkstra and Prim preserve exact sums beyond decimal range", async () => {
+    var graph = new GraphDocument
+    {
+        Vertices = Triangle().Vertices,
+        Edges = [new(1, 1, 2, decimal.MaxValue, false), new(2, 2, 3, 1.000000000000000000000000001m, false)]
+    };
+    const string expected = "79228162514264337593543950336.000000000000000000000000001";
+    var path = DijkstraTraversal.Walk(graph, 1, 3).Last();
+    Require(path.Distances[2].Distance?.ToString() == expected, "wrong long path length");
+    var tree = MstTraversal.Walk(graph, 1).Last();
+    Require(tree.TotalWeight.ToString() == expected, "wrong exact MST weight");
+    await ReadMst(new MstDocument
+    {
+        Graph = graph, TreeEdges = tree.TreeEdges, TotalWeight = tree.TotalWeight, StartVertex = 1
+    }.ToJson());
 });
 await Check("300 random graphs: Prim versus Kruskal, Dijkstra versus Bellman-Ford", () => {
     var random=new Random(51104);

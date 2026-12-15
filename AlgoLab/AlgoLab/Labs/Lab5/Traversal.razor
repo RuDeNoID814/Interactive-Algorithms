@@ -1,0 +1,86 @@
+@page "/lab5/traversal"
+@using AlgoLab.Labs.Lab5.Graphs
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<PageTitle>Обходы в ширину и глубину · ЛР5</PageTitle>
+
+<GraphEditor Title="Редактор графов и обходы" Graph="_graph" GraphChanged="SetGraph"
+             Step="_playback.Current" ShowMatrix="true">
+    <section class="graph-panel algorithm-panel traversal-panel" id="traversal">
+        <h2>Пошаговые обходы BFS и DFS</h2>
+        <p>Обходы учитывают направление рёбер. Вес ребра на порядок посещения не влияет.</p>
+        <div class="lab-actions traversal-controls">
+            <label class="field">Стартовая вершина
+                <select class="form-select form-select-sm" @bind="_startId" @bind:after="_playback.Clear">
+                    @foreach (var vertex in _graph.Vertices)
+                    {
+                        <option value="@vertex.Id">@vertex.Label</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="btn btn-primary" @onclick="() => Begin(TraversalKind.BreadthFirst)" disabled="@(_startId == 0)">Начать BFS</button>
+            <button type="button" class="btn btn-outline-primary" @onclick="() => Begin(TraversalKind.DepthFirst)" disabled="@(_startId == 0)">Начать DFS</button>
+        </div>
+
+        @if (_playback.Current is { } step)
+        {
+            <div class="traversal-state">
+                <GraphPlaybackControls Playback="_playback" StepChanged="StateHasChanged" />
+                <p class="step-message" aria-live="polite">@step.Message</p>
+                <dl class="traverse-data">
+                    <div><dt>Порядок посещения</dt><dd>@FormatVertices(step.Order)</dd></div>
+                    <div><dt>@(_kind == TraversalKind.BreadthFirst ? "Очередь (первый слева)" : "Стек (верхушка справа)")</dt><dd>@FormatVertices(step.Frontier)</dd></div>
+                </dl>
+                <div class="graph-legend">
+                    <span class="legend-active">Текущий шаг</span>
+                    <span class="legend-frontier">@(_kind == TraversalKind.BreadthFirst ? "В очереди" : "В стеке")</span>
+                    <span class="legend-visited">Посещённые</span>
+                </div>
+                <GraphStepLog Messages="_playback.Messages" CurrentIndex="_playback.Index" StepSelected="_playback.Jump" />
+            </div>
+        }
+    </section>
+</GraphEditor>
+
+@code {
+    private GraphDocument _graph = GraphDocument.Example();
+    private readonly GraphPlayback<TraversalStep> _playback = new(step => step.Message);
+    private int _startId;
+    private TraversalKind _kind;
+
+    protected override void OnInitialized() => _startId = _graph.Vertices[0].Id;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        string? route = Navigation.ToAbsoluteUri(Navigation.Uri).Fragment switch
+        {
+            "#mst" => "lab5/mst",
+            "#shortest-path" => "lab5/shortest-path",
+            _ => null
+        };
+        if (route is not null)
+            Navigation.NavigateTo(route, replace: true);
+    }
+
+    private void SetGraph(GraphDocument graph)
+    {
+        if (!GraphEditorState.SameAlgorithmInput(_graph, graph))
+            _playback.Clear();
+        _graph = graph;
+        _startId = GraphEditorState.ExistingVertex(graph, _startId);
+    }
+
+    private void Begin(TraversalKind kind)
+    {
+        _kind = kind;
+        _playback.Set(GraphTraversal.Walk(_graph, _startId, kind));
+    }
+
+    private string FormatVertices(int[] ids) => ids.Length == 0 ? "—" :
+        string.Join(" · ", ids.Select(id => _graph.Vertices.First(vertex => vertex.Id == id).Label));
+
+    public void Dispose() => _playback.Dispose();
+}

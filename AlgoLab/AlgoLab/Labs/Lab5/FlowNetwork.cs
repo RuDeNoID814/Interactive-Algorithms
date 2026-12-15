@@ -1,3 +1,4 @@
+using AlgoLab.Labs.Lab3.Queue;
 using AlgoLab.Labs.Lab5.Graphs;
 
 namespace AlgoLab.Labs.Lab5;
@@ -16,7 +17,7 @@ public sealed class FlowNetwork
 
     public bool IsValidGraph() =>
         Vertices is { Count: <= 24 } && Edges is { Count: <= 80 }
-        && Vertices.All(v => v is not null && v.Id > 0 && v.Id < int.MaxValue - 24
+        && Vertices.All(v => v is not null && v.Id > 0
             && GraphDocument.IsValidLabel(v.Name)
             && v.X is >= GraphDocument.Padding and <= GraphDocument.Width - GraphDocument.Padding
             && v.Y is >= GraphDocument.Padding and <= GraphDocument.Height - GraphDocument.Padding)
@@ -48,122 +49,161 @@ public sealed record FlowStep(string Description, int[] Flows, int Total,
 public static class FordFulkerson
 {
     // Поиск в ширину в остаточной сети даёт вариант Эдмондса — Карпа.
-    public static List<FlowStep> Trace(FlowNetwork network)
+    public static IEnumerable<FlowStep> Trace(FlowNetwork network)
     {
+        if (!network.IsValid())
+            throw new ArgumentException("Для расчёта нужна корректная сеть с разными истоком и стоком.", nameof(network));
+
+        int start = VertexIndex(network.Source);
+        int target = VertexIndex(network.Sink);
+        var outgoing = new ResidualArc[network.Vertices.Count][];
+        var counts = new int[outgoing.Length];
+        var from = new int[network.Edges.Count];
+        var to = new int[network.Edges.Count];
+        for (int i = 0; i < network.Edges.Count; i++)
+        {
+            var edge = network.Edges[i];
+            from[i] = VertexIndex(edge.From);
+            to[i] = VertexIndex(edge.To);
+            counts[from[i]]++;
+            counts[to[i]]++;
+        }
+        for (int i = 0; i < outgoing.Length; i++)
+            outgoing[i] = new ResidualArc[counts[i]];
+        Array.Clear(counts);
+        for (int i = 0; i < network.Edges.Count; i++)
+        {
+            outgoing[from[i]][counts[from[i]]++] = new ResidualArc(i, to[i], false);
+            outgoing[to[i]][counts[to[i]]++] = new ResidualArc(i, from[i], true);
+        }
+
         var flows = new int[network.Edges.Count];
-        var total = 0;
-        var steps = new List<FlowStep> { new("Начинаем с нулевого потока.", (int[])flows.Clone(), 0, []) };
+        var previous = new FlowArc?[outgoing.Length];
+        int total = 0;
+        yield return new FlowStep("Начинаем с нулевого потока.", (int[])flows.Clone(), 0, []);
+
         while (true)
         {
-            // Если до стока больше не добраться, увеличивать поток уже нельзя.
-            var path = FindPath(network, flows, total, steps);
-            if (path.Count == 0) break;
+            Array.Clear(previous);
+            var snapshot = (int[])flows.Clone();
+            foreach (var step in Search(snapshot))
+                yield return step;
+            if (previous[target] is null)
+                break;
 
-            // Весь путь может пропустить только столько, сколько пропустит его самое узкое ребро.
-            var minimum = path.Min(arc => arc.Residual);
-            var limiting = path.First(arc => arc.Residual == minimum);
-            var names = string.Join(" → ", path.Select(arc => network.NameOf(arc.From))
-                .Append(network.NameOf(network.Sink)));
-            var reserves = string.Join(", ", path.Select(arc => arc.Residual));
-            var before = (int[])flows.Clone();
-            steps.Add(new($"Найден путь {names}.", before, total, path, PathLabel: names));
-            steps.Add(new($"Остатки на пути: {reserves}. Наименьший остаток — {minimum}.",
-                before, total, path, limiting.EdgeIndex, PathLabel: names, AddedFlow: minimum));
-
-            var changes = new List<string>();
-            foreach (var arc in path)
+            var reversed = new FlowArc[outgoing.Length - 1];
+            int length = 0;
+            for (int vertex = target; vertex != start;)
             {
-                var previous = flows[arc.EdgeIndex];
-                // Прямая дуга добавляет поток, обратная отменяет часть прежнего потока.
-                if (arc.Reverse)
-                    flows[arc.EdgeIndex] -= minimum;
-                else
-                    flows[arc.EdgeIndex] += minimum;
+                var arc = previous[vertex]!;
+                reversed[length++] = arc;
+                vertex = arc.Reverse ? to[arc.EdgeIndex] : from[arc.EdgeIndex];
+            }
+
+            var path = new FlowArc[length];
+            var labels = new string[length + 1];
+            var reserves = new int[length];
+            labels[length] = network.Vertices[target].Name;
+            for (int i = 0; i < length; i++)
+            {
+                var arc = reversed[length - 1 - i];
+                path[i] = arc;
+                labels[i] = network.NameOf(arc.From);
+                reserves[i] = arc.Residual;
+            }
+
+            var limiting = path[0];
+            foreach (var arc in path)
+                if (arc.Residual < limiting.Residual)
+                    limiting = arc;
+
+            int minimum = limiting.Residual;
+            string names = string.Join(" → ", labels);
+            yield return new FlowStep($"Найден путь {names}.", snapshot, total, path, PathLabel: names);
+            yield return new FlowStep($"Остатки на пути: {string.Join(", ", reserves)}. Наименьший остаток — {minimum}.",
+                snapshot, total, path, limiting.EdgeIndex, PathLabel: names, AddedFlow: minimum);
+
+            var changes = new string[length];
+            for (int i = 0; i < length; i++)
+            {
+                var arc = path[i];
+                int before = flows[arc.EdgeIndex];
+                flows[arc.EdgeIndex] += arc.Reverse ? -minimum : minimum;
                 var edge = network.Edges[arc.EdgeIndex];
                 var action = arc.Reverse ? "снимаем поток по обратной дуге" : "добавляем поток";
-                changes.Add($"{network.NameOf(edge.From)} → {network.NameOf(edge.To)}: "
-                    + $"{previous} → {flows[arc.EdgeIndex]} ({action})");
+                changes[i] = $"{network.NameOf(edge.From)} → {network.NameOf(edge.To)}: {before} → {flows[arc.EdgeIndex]} ({action})";
             }
             total += minimum;
-            steps.Add(new($"Обновляем поток. {string.Join(". ", changes)}.",
+            yield return new FlowStep($"Обновляем поток. {string.Join(". ", changes)}.",
                 (int[])flows.Clone(), total, path, limiting.EdgeIndex, PathLabel: names,
-                AddedFlow: minimum, FlowApplied: true));
+                AddedFlow: minimum, FlowApplied: true);
         }
 
-        steps.Add(new($"Увеличивающих путей больше нет. Максимальный поток: {total}.",
-            (int[])flows.Clone(), total, [], Finished: true));
-        return steps;
-    }
+        yield return new FlowStep($"Увеличивающих путей больше нет. Максимальный поток: {total}.", flows, total, [], Finished: true);
 
-    private static List<FlowArc> FindPath(FlowNetwork network, int[] flows, int total, List<FlowStep> steps)
-    {
-        var outgoing = new Dictionary<int, List<FlowArc>>();
-        foreach (var vertex in network.Vertices)
-            outgoing[vertex.Id] = new List<FlowArc>();
-
-        for (var index = 0; index < network.Edges.Count; index++)
+        IEnumerable<FlowStep> Search(int[] snapshot)
         {
-            var edge = network.Edges[index];
-            // Вперёд можно добавить свободную ёмкость, назад можно снять уже отправленный поток.
-            var free = edge.Capacity - flows[index];
-            outgoing[edge.From].Add(new FlowArc(index, edge.From, edge.To, false, free));
-            if (flows[index] > 0)
-                outgoing[edge.To].Add(new FlowArc(index, edge.To, edge.From, true, flows[index]));
-        }
+            var visited = new bool[outgoing.Length];
+            var queue = new LinkedQueue<int>();
+            visited[start] = true;
+            queue.Enqueue(start);
+            yield return new FlowStep($"Кладём исток {network.Vertices[start].Name} в очередь.",
+                snapshot, total, [], SearchTitle: "Начинаем поиск пути", ActiveVertex: network.Source);
 
-        // Очередь обходит сеть в ширину. Для каждой вершины запоминаем, как в неё попали.
-        var previous = new Dictionary<int, FlowArc>();
-        var visited = new HashSet<int> { network.Source };
-        var pending = new Queue<int>();
-        pending.Enqueue(network.Source);
-        var snapshot = (int[])flows.Clone();
-        steps.Add(new($"Кладём исток {network.NameOf(network.Source)} в очередь.",
-            snapshot, total, [], SearchTitle: "Начинаем поиск пути", ActiveVertex: network.Source));
-        while (pending.Count > 0 && !visited.Contains(network.Sink))
-        {
-            var vertex = pending.Dequeue();
-            var name = network.NameOf(vertex);
-            steps.Add(new($"Берём {name} из очереди и проверяем рёбра из этой вершины.",
-                snapshot, total, [], SearchTitle: $"Проверяем вершину {name}", ActiveVertex: vertex));
-            foreach (var arc in outgoing[vertex])
+            while (queue.TryDequeue(out int vertex))
             {
-                var target = network.NameOf(arc.To);
-                var title = $"Проверяем {name} → {target}";
-                if (arc.Residual == 0)
+                var current = network.Vertices[vertex];
+                yield return new FlowStep($"Берём {current.Name} из очереди и проверяем рёбра из этой вершины.",
+                    snapshot, total, [], SearchTitle: $"Проверяем вершину {current.Name}", ActiveVertex: current.Id);
+                foreach (var entry in outgoing[vertex])
                 {
-                    steps.Add(new("Ребро заполнено. Дополнительный поток через него не пройдёт.",
-                        snapshot, total, [], SearchTitle: title, ActiveVertex: vertex, BlockedEdge: arc.EdgeIndex));
-                    continue;
+                    int residual = entry.Reverse
+                        ? flows[entry.EdgeIndex]
+                        : network.Edges[entry.EdgeIndex].Capacity - flows[entry.EdgeIndex];
+                    if (entry.Reverse && residual == 0)
+                        continue;
+
+                    var destination = network.Vertices[entry.To];
+                    var arc = new FlowArc(entry.EdgeIndex, current.Id, destination.Id, entry.Reverse, residual);
+                    string title = $"Проверяем {current.Name} → {destination.Name}";
+                    if (residual == 0)
+                    {
+                        yield return new FlowStep("Ребро заполнено. Дополнительный поток через него не пройдёт.",
+                            snapshot, total, [], SearchTitle: title, ActiveVertex: current.Id, BlockedEdge: arc.EdgeIndex);
+                        continue;
+                    }
+                    if (visited[entry.To])
+                    {
+                        yield return new FlowStep($"Вершину {destination.Name} уже нашли в этом поиске. Пропускаем.",
+                            snapshot, total, [arc], SearchTitle: title, ActiveVertex: current.Id);
+                        continue;
+                    }
+
+                    visited[entry.To] = true;
+                    previous[entry.To] = arc;
+                    bool found = entry.To == target;
+                    string reserve = arc.Reverse
+                        ? $"По обратной дуге можно снять до {arc.Residual} единиц прежнего потока."
+                        : $"По ребру можно добавить до {arc.Residual} единиц потока.";
+                    string next = found ? "Дошли до стока." : $"Добавляем {destination.Name} в очередь.";
+                    yield return new FlowStep($"{reserve} {next}", snapshot, total, [arc],
+                        SearchTitle: title, ActiveVertex: destination.Id);
+
+                    if (found)
+                        yield break;
+                    queue.Enqueue(entry.To);
                 }
-                if (visited.Contains(arc.To))
-                {
-                    steps.Add(new($"Вершину {target} уже нашли в этом поиске. Пропускаем.",
-                        snapshot, total, [arc], SearchTitle: title, ActiveVertex: vertex));
-                    continue;
-                }
-                visited.Add(arc.To);
-                previous[arc.To] = arc;
-                pending.Enqueue(arc.To);
-                var reserve = arc.Reverse
-                    ? $"По обратной дуге можно снять до {arc.Residual} единиц прежнего потока."
-                    : $"По ребру можно добавить до {arc.Residual} единиц потока.";
-                var next = arc.To == network.Sink ? "Дошли до стока." : $"Добавляем {target} в очередь.";
-                steps.Add(new($"{reserve} {next}", snapshot, total, [arc],
-                    SearchTitle: title, ActiveVertex: arc.To));
-                if (arc.To == network.Sink) break;
             }
         }
-        if (!visited.Contains(network.Sink)) return [];
 
-        // Восстанавливаем путь от стока к истоку, затем разворачиваем.
-        var path = new List<FlowArc>();
-        for (var vertex = network.Sink; vertex != network.Source;)
+        int VertexIndex(int id)
         {
-            var arc = previous[vertex];
-            path.Add(arc);
-            vertex = arc.From;
+            for (int i = 0; i < network.Vertices.Count; i++)
+                if (network.Vertices[i].Id == id)
+                    return i;
+            return -1;
         }
-        path.Reverse();
-        return path;
     }
+
+    private readonly record struct ResidualArc(int EdgeIndex, int To, bool Reverse);
 }
